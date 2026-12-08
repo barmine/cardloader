@@ -5,6 +5,7 @@ const messages: Messages<typeof en> = {
   picker: {
     model: "Modelo",
     downloaded: "Baixado",
+    serverSet: "Servidor definido",
   },
   card: {
     sizes: "Download de {size} · ~{memory} de memória",
@@ -33,6 +34,16 @@ const messages: Messages<typeof en> = {
     partly:
       "O modelo carregado roda {gpu} de suas {layers} camadas em {runsOn} e o resto na CPU: a memória livre da GPU não bastava.",
     fellBack: "A GPU não conseguiu carregar o modelo, então ele roda na CPU ({error}).",
+  },
+  server: {
+    onServer: "Roda no seu próprio servidor · nada para baixar",
+    ready: "Pronto: consultado no seu servidor. As imagens de cada carta vão para lá pela sua rede.",
+    missing:
+      "Informe o endereço do seu servidor em Configurações › Modelos locais e salve; depois as sessões poderão usá-lo.",
+    url: "Endereço do servidor",
+    urlHint: "Um servidor compatível com OpenAI: llama-server, LM Studio ou vLLM, ex.: http://192.168.1.20:8080",
+    model: "Nome do modelo no servidor",
+    modelHint: "Deixe vazio para enviar “{name}”. O llama-server ignora.",
   },
   compare: {
     title: "Comparar com um modelo local",

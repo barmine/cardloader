@@ -88,6 +88,8 @@ pub struct Settings {
     /// Where local models run: "" = the best GPU there is (else the CPU), "cpu", or a GPU's llama.cpp name
     /// ("Vulkan1"). See `local::Device`.
     pub local_device: String,
+    /// The user's own server for the catalog's remote models (`local::remote`).
+    pub remote_server: RemoteServer,
     pub ebay: EbaySettings,
     /// The user's listing title templates, the first that fits a card first; none = the built-in titles. Not
     /// eBay's alone: Whatnot and Shopify take the same title.
@@ -109,6 +111,25 @@ pub struct Settings {
     /// The other secrets, by keyring name, when the OS keychain is unavailable.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub fallback_secrets: BTreeMap<String, String>,
+}
+
+/// A model server speaking the OpenAI-compatible chat API (llama-server, LM Studio, vLLM).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemoteServer {
+    /// `http://host:8080`, `…/v1` or the whole `…/v1/chat/completions`; empty = none.
+    pub url: String,
+    /// The model's name on the server; empty = the catalog's.
+    pub model: String,
+}
+
+impl RemoteServer {
+    pub fn endpoint(&self) -> crate::local::remote::Endpoint {
+        crate::local::remote::Endpoint {
+            url: self.url.clone(),
+            model: self.model.clone(),
+        }
+    }
 }
 
 /// The user's eBay developer keyset (the Cert ID is a secret) and what their listings use.
@@ -230,6 +251,7 @@ impl Default for Settings {
             engine: Engine::Ximilar,
             local_model: crate::local::catalog::DEFAULT_MODEL.into(),
             local_device: String::new(),
+            remote_server: RemoteServer::default(),
             ebay: EbaySettings::default(),
             titles: Vec::new(),
             csv_columns: Vec::new(),

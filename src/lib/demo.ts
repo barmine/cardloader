@@ -116,6 +116,7 @@ const settings: SettingsView = {
   engine: "ximilar",
   localModel: "lfm2.5-vl-3b",
   localDevice: "",
+  remoteServer: { url: "", model: "" },
   ebay: {
     sandbox: true,
     appId: "Demo-Cardload-SBX-0a1b2c3d4-5e6f7a8b",
@@ -916,6 +917,7 @@ const lfm = {
   state: "missing" as const,
   error: null,
   supported: true,
+  remote: false,
 };
 const qwen = {
   maker: "Alibaba's Qwen team",
@@ -1013,6 +1015,22 @@ const models: ModelStatus[] = [
     description:
       "Google's Gemma 4 12B (Q4_K_M), the largest model here, under the Apache 2.0 license. Reads the whole card at once, and the back with it when the session reads both sides. Wants a GPU with 10 GB of memory or more, or a Mac with 16 GB. Not measured on test cards yet: compare it with your own cards first.",
     homepage: "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF",
+  },
+  {
+    ...lfm,
+    ...qwen,
+    id: "qwen3.8-flash-next",
+    name: "Qwen3.8-Flash-Next",
+    tier: "Server",
+    params: "177B",
+    memoryMb: 0,
+    size: 0,
+    licenseName: "Qwen Community License 1.0",
+    licenseUrl: "https://huggingface.co/Qwen/Qwen3.8-Flash-Next",
+    description:
+      "Alibaba's Qwen3.8-Flash-Next (a mixture of experts: 177B parameters, 6B active per token), run on your own server rather than in the app: llama-server, LM Studio or vLLM with the model and its vision projector (mmproj) loaded. Set the server's address below. Reads the whole card at once, and the back with it when the session reads both sides. Pictures go over your network.",
+    homepage: "https://huggingface.co/Qwen/Qwen3.8-Flash-Next",
+    remote: true,
   },
 ];
 models[0] = { ...models[0], state: "ready", downloaded: models[0].size };
@@ -1461,6 +1479,11 @@ export function installDemo(snapshot?: Snapshot) {
         case "save_settings": {
           const username = settings.ebay.username;
           Object.assign(settings, a.settings, { ebay: { ...(a.settings as unknown as SettingsView).ebay, username } });
+          // As `LocalModels::set_remote`: a remote model is ready once there is a server.
+          for (const m of models.filter((m) => m.remote)) {
+            m.state = settings.remoteServer.url.trim() ? "ready" : "missing";
+            void emit("model-updated", { ...m });
+          }
           return structuredClone(settings);
         }
         case "set_ebay_cert":
@@ -1745,6 +1768,7 @@ export function installDemo(snapshot?: Snapshot) {
             },
           };
         case "download_model":
+          if (modelById(a.id).remote) throw new Error(`${modelById(a.id).name} runs on your own server`);
           downloadDemo(modelById(a.id));
           return { ...modelById(a.id) };
         case "cancel_model_download": {

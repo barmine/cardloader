@@ -276,6 +276,7 @@ impl Runner {
     ) -> Arc<Self> {
         let local = Arc::new(LocalModels::new(data_dir.join("models")));
         local.set_device(Device::from_setting(&settings.get().local_device));
+        local.set_remote(settings.get().remote_server.endpoint());
         Arc::new(Runner {
             app,
             events,

@@ -10,6 +10,7 @@ pub mod identify;
 #[cfg(feature = "local-model")]
 mod llama;
 pub mod price;
+pub mod remote;
 pub mod title;
 
 use std::collections::HashMap;
@@ -159,8 +160,10 @@ pub struct ModelStatus {
     pub state: ModelState,
     /// The last download error.
     pub error: Option<String>,
-    /// This build can run models (the `local-model` feature).
+    /// This build can run models (the `local-model` feature), or the model runs on the user's server.
     pub supported: bool,
+    /// Runs on the user's server (`settings.remote_server`): nothing to download.
+    pub remote: bool,
 }
 
 struct Download {
@@ -178,6 +181,8 @@ pub struct LocalModels {
     /// Where the loaded model runs; apart from `loaded`, which is held while a model loads.
     active: Mutex<Option<ActiveModel>>,
     device: RwLock<Device>,
+    /// The user's model server, for the catalog's remote models.
+    remote: RwLock<remote::Endpoint>,
     loader: RwLock<Loader>,
     /// Running comparisons by the id the UI gave them, to cancel them.
     pub comparing: Mutex<HashMap<String, CancellationToken>>,
@@ -229,6 +234,7 @@ impl LocalModels {
             loaded: tokio::sync::Mutex::new(None),
             active: Mutex::new(None),
             device: RwLock::new(Device::Auto),
+            remote: RwLock::new(remote::Endpoint::default()),
             loader: RwLock::new(default_loader()),
             comparing: Mutex::new(HashMap::new()),
             notify: RwLock::new(None),
@@ -238,6 +244,17 @@ impl LocalModels {
     /// Where models run from now on; a model loaded elsewhere is loaded again when next used.
     pub fn set_device(&self, device: Device) {
         *self.device.write().unwrap() = device;
+    }
+
+    /// Where remote models are asked from now on; their status follows whether there is a server.
+    pub fn set_remote(&self, endpoint: remote::Endpoint) {
+        let changed = *self.remote.read().unwrap() != endpoint;
+        *self.remote.write().unwrap() = endpoint;
+        if changed {
+            for spec in catalog::MODELS.iter().filter(|m| m.remote) {
+                self.emit(spec);
+            }
+        }
     }
 
     /// The devices there are and where the loaded model runs.
@@ -272,6 +289,9 @@ impl LocalModels {
 
     pub fn is_ready(&self, id: &str) -> bool {
         catalog::find(id).is_some_and(|spec| {
+            if spec.remote {
+                return self.remote.read().unwrap().is_set();
+            }
             let (m, p) = self.paths(spec);
             m.is_file() && p.is_file()
         })
@@ -282,6 +302,7 @@ impl LocalModels {
         let (state, downloaded) = match downloads.get(spec.id) {
             Some(d) => (ModelState::Downloading, d.done.iter().sum()),
             None if self.is_ready(spec.id) => (ModelState::Ready, spec.size()),
+            None if spec.remote => (ModelState::Missing, 0),
             None => {
                 let (m, p) = self.paths(spec);
                 (
@@ -307,7 +328,8 @@ impl LocalModels {
             downloaded,
             state,
             error: self.errors.lock().unwrap().get(spec.id).cloned(),
-            supported: supported(),
+            supported: spec.remote || supported(),
+            remote: spec.remote,
         }
     }
 
@@ -325,6 +347,12 @@ impl LocalModels {
     /// Starts (or resumes) downloading a model in the background.
     pub fn download(self: &Arc<Self>, id: &str) -> Result<ModelStatus> {
         let spec = catalog::find(id).ok_or_else(|| Error::msg("unknown model"))?;
+        if spec.remote {
+            return Err(Error::msg(format!(
+                "{} runs on your own server: set its address in Settings",
+                spec.name
+            )));
+        }
         {
             let mut downloads = self.downloads.lock().unwrap();
             if downloads.contains_key(id) || self.is_ready(id) {
@@ -395,6 +423,9 @@ impl LocalModels {
     /// Removes a model's files (and a partial download).
     pub async fn delete(&self, id: &str) -> Result<ModelStatus> {
         let spec = catalog::find(id).ok_or_else(|| Error::msg("unknown model"))?;
+        if spec.remote {
+            return Ok(self.status(spec));
+        }
         self.cancel(id);
         let mut loaded = self.loaded.lock().await;
         if loaded.as_ref().is_some_and(|l| l.id == id) {
@@ -421,6 +452,21 @@ impl LocalModels {
     async fn engine(&self, id: &str) -> Result<Arc<dyn VisionModel>> {
         let spec =
             catalog::find(id).ok_or_else(|| Error::msg(format!("unknown local model {id}")))?;
+        if spec.remote {
+            // Nothing is loaded here, so a local model in memory stays there.
+            let endpoint = self.remote.read().unwrap().clone();
+            if !endpoint.is_set() {
+                return Err(Error::msg(format!(
+                    "{} runs on your own server — set its address in Settings",
+                    spec.name
+                )));
+            }
+            return Ok(Arc::new(remote::RemoteVision::new(
+                self.http.clone(),
+                endpoint,
+                spec.name,
+            )));
+        }
         if !self.is_ready(id) {
             return Err(Error::msg(format!(
                 "the local model {} isn't downloaded — download it in Settings",
@@ -937,6 +983,56 @@ mod tests {
 
         local.delete(id).await.unwrap();
         assert!(local.device_list().active.is_none());
+    }
+
+    /// A model on the user's server downloads nothing, is ready once there is an address, and is asked there with
+    /// the card and the grammar every model gets.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn asks_a_remote_model_on_the_server() {
+        use wiremock::matchers::{body_string_contains, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let answer = r#"{"name": "Pikachu", "year": "1999", "game": "pokemon", "card_number": "58/102", "set_code": ""}"#;
+        Mock::given(method("POST"))
+            .and(path("/v1/chat/completions"))
+            .and(body_string_contains("data:image/jpeg;base64,"))
+            .and(body_string_contains("\"grammar\""))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "choices": [{ "message": { "role": "assistant", "content": answer } }],
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let card = dir.path().join("card.png");
+        image::RgbImage::from_pixel(630, 880, image::Rgb([200, 30, 30]))
+            .save(&card)
+            .unwrap();
+        let local = Arc::new(LocalModels::new(dir.path().join("models")));
+        let spec = catalog::MODELS.iter().find(|m| m.remote).unwrap();
+        let status = local.status(spec);
+        assert!(status.remote && status.supported);
+        assert_eq!(status.state, ModelState::Missing);
+        assert!(local.download(spec.id).is_err());
+        let err = local
+            .identify(spec.id, &card, None, IdMode::Tcg)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("own server"), "{err}");
+
+        local.set_remote(remote::Endpoint {
+            url: server.uri(),
+            model: String::new(),
+        });
+        assert_eq!(local.status(spec).state, ModelState::Ready);
+        let (_, raw) = local
+            .identify(spec.id, &card, None, IdMode::Tcg)
+            .await
+            .unwrap();
+        assert!(raw.to_string().contains("Pikachu"), "{raw}");
+        assert!(local.device_list().active.is_none(), "nothing loaded here");
     }
 
     #[test]

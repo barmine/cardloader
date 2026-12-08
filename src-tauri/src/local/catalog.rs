@@ -62,8 +62,6 @@ impl Profile {
 
     /// Where any other model starts: one question about a larger picture, with room for a vision encoder that
     /// spends more tokens on it. Change single fields with `Profile { …, ..Profile::GENERAL }`.
-    // None of the models the app ships with uses it: it is for the ones added in a fork.
-    #[allow(dead_code)]
     pub const GENERAL: Profile = Profile {
         whole_card: true,
         answer_prefix: "",
@@ -121,14 +119,31 @@ pub struct ModelSpec {
     /// The Hugging Face repository both files come from.
     pub homepage: &'static str,
     pub profile: Profile,
+    /// Runs on the user's own server (`settings.remote_server`, an OpenAI-compatible API) instead of in the app:
+    /// nothing is downloaded, and `model` and `mmproj` are [`NO_FILE`]. Only `whole_card` and `card_long_edge` of
+    /// its profile apply; the server formats the prompt with the model's own chat template.
+    pub remote: bool,
     /// The language model, then its vision projector (mmproj).
     pub model: ModelFile,
     pub mmproj: ModelFile,
 }
 
+/// The files of a remote model: there are none.
+pub const NO_FILE: ModelFile = ModelFile {
+    name: "",
+    url: "",
+    size: 0,
+    sha256: "",
+};
+
 impl ModelSpec {
-    pub fn files(&self) -> [&ModelFile; 2] {
-        [&self.model, &self.mmproj]
+    /// What is downloaded: the model then its projector, or nothing for a remote model.
+    pub fn files(&self) -> Vec<&ModelFile> {
+        if self.remote {
+            Vec::new()
+        } else {
+            vec![&self.model, &self.mmproj]
+        }
     }
 
     pub fn size(&self) -> u64 {
@@ -178,6 +193,7 @@ pub const MODELS: &[ModelSpec] = &[
         commercial_limit: true,
         homepage: "https://huggingface.co/LiquidAI/LFM2.5-VL-3B-GGUF",
         profile: Profile::LFM,
+        remote: false,
         model: ModelFile {
             name: "LFM2.5-VL-3B-Q4_K_M.gguf",
             url: hf!("LiquidAI/LFM2.5-VL-3B-GGUF" @ "6f730e9a2c454e8af9adc29db58e638e01e5957f" / "LFM2.5-VL-3B-Q4_K_M.gguf"),
@@ -205,6 +221,7 @@ pub const MODELS: &[ModelSpec] = &[
         commercial_limit: true,
         homepage: "https://huggingface.co/LiquidAI/LFM2.5-VL-450M-GGUF",
         profile: Profile::LFM,
+        remote: false,
         model: ModelFile {
             name: "LFM2.5-VL-450M-Q4_K_M.gguf",
             url: hf!("LiquidAI/LFM2.5-VL-450M-GGUF" @ "1abed04b6fe71314d8c446a1371c03d7c332266d" / "LFM2.5-VL-450M-Q4_K_M.gguf"),
@@ -232,6 +249,7 @@ pub const MODELS: &[ModelSpec] = &[
         commercial_limit: true,
         homepage: "https://huggingface.co/LiquidAI/LFM2.5-VL-1.6B-GGUF",
         profile: Profile::LFM,
+        remote: false,
         model: ModelFile {
             name: "LFM2.5-VL-1.6B-Q4_K_M.gguf",
             url: hf!("LiquidAI/LFM2.5-VL-1.6B-GGUF" @ "36fc16bc95133424921bcc3da009e83b2f23ffb5" / "LFM2.5-VL-1.6B-Q4_K_M.gguf"),
@@ -261,6 +279,7 @@ pub const MODELS: &[ModelSpec] = &[
         commercial_limit: false,
         homepage: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF",
         profile: Profile::QWEN35,
+        remote: false,
         model: ModelFile {
             name: "Qwen3.5-4B-Q4_K_M.gguf",
             url: hf!("unsloth/Qwen3.5-4B-GGUF" @ "e87f176479d0855a907a41277aca2f8ee7a09523" / "Qwen3.5-4B-Q4_K_M.gguf"),
@@ -294,6 +313,7 @@ pub const MODELS: &[ModelSpec] = &[
         commercial_limit: false,
         homepage: "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF",
         profile: Profile::GEMMA4,
+        remote: false,
         model: ModelFile {
             name: "gemma-4-E4B-it-Q4_K_M.gguf",
             url: hf!("unsloth/gemma-4-E4B-it-GGUF" @ "bfc15c382204943c3a8fff0c750b94ae2364d7a3" / "gemma-4-E4B-it-Q4_K_M.gguf"),
@@ -324,6 +344,7 @@ pub const MODELS: &[ModelSpec] = &[
         commercial_limit: false,
         homepage: "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF",
         profile: Profile::QWEN35,
+        remote: false,
         model: ModelFile {
             name: "Qwen3.5-9B-Q4_K_M.gguf",
             url: hf!("unsloth/Qwen3.5-9B-GGUF" @ "3885219b6810b007914f3a7950a8d1b469d598a5" / "Qwen3.5-9B-Q4_K_M.gguf"),
@@ -354,6 +375,7 @@ pub const MODELS: &[ModelSpec] = &[
         commercial_limit: false,
         homepage: "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF",
         profile: Profile::GEMMA4_12B,
+        remote: false,
         model: ModelFile {
             name: "gemma-4-12b-it-Q4_K_M.gguf",
             url: hf!("unsloth/gemma-4-12b-it-GGUF" @ "fc034cfff751157913579611efad8462ac1be606" / "gemma-4-12b-it-Q4_K_M.gguf"),
@@ -367,6 +389,27 @@ pub const MODELS: &[ModelSpec] = &[
             size: 175_115_840,
             sha256: "91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e",
         },
+    },
+    ModelSpec {
+        id: "qwen3.8-flash-next",
+        name: "Qwen3.8-Flash-Next",
+        tier: "Server",
+        params: "177B",
+        description: "Alibaba's Qwen3.8-Flash-Next (a mixture of experts: 177B parameters, 6B active per token), run \
+                      on your own server rather than in the app: llama-server, LM Studio or vLLM with the model and its \
+                      vision projector (mmproj) loaded. Set the server's address below. Reads the whole card at once, \
+                      and the back with it when the session reads both sides. Pictures go over your network.",
+        // Nothing runs here: the server holds the model.
+        memory_mb: 0,
+        maker: "Alibaba's Qwen team",
+        license_name: "Qwen Community License 1.0",
+        license_url: "https://huggingface.co/Qwen/Qwen3.8-Flash-Next",
+        commercial_limit: false,
+        homepage: "https://huggingface.co/Qwen/Qwen3.8-Flash-Next",
+        profile: Profile::GENERAL,
+        remote: true,
+        model: NO_FILE,
+        mmproj: NO_FILE,
     },
 ];
 
@@ -422,16 +465,23 @@ mod tests {
                 );
                 assert!(f.size > 0, "{id}: {} needs its size in bytes", f.name);
             }
-            assert_ne!(
-                m.model.name, m.mmproj.name,
-                "{id}: the model and its mmproj are two files"
-            );
-            assert!(
-                m.name.ends_with(m.params),
-                "{id}: the name \"{}\" ends with its parameter count \"{}\"",
-                m.name,
-                m.params
-            );
+            if m.remote {
+                assert!(
+                    m.model.name.is_empty() && m.mmproj.name.is_empty() && m.size() == 0,
+                    "{id}: a remote model has no files"
+                );
+            } else {
+                assert_ne!(
+                    m.model.name, m.mmproj.name,
+                    "{id}: the model and its mmproj are two files"
+                );
+                assert!(
+                    m.name.ends_with(m.params),
+                    "{id}: the name \"{}\" ends with its parameter count \"{}\"",
+                    m.name,
+                    m.params
+                );
+            }
             assert!(
                 m.homepage.starts_with("https://huggingface.co/"),
                 "{id}: the homepage is the Hugging Face repository"
@@ -441,7 +491,7 @@ mod tests {
                 "{id}: the license needs a link"
             );
             assert!(
-                m.memory_mb as u64 * 1_000_000 > m.size(),
+                m.remote || m.memory_mb as u64 * 1_000_000 > m.size(),
                 "{id}: memory_mb is at least the size of its files"
             );
             assert!(

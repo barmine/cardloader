@@ -2,10 +2,18 @@
 
 import { openLink } from "../lib/open";
 import clsx from "clsx";
-import { Cpu, Download, ExternalLink, Gauge, MonitorCog, Trash2, TriangleAlert, X } from "lucide-react";
+import { Cpu, Download, ExternalLink, Gauge, MonitorCog, Server, Trash2, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { rich, t as translate, useT } from "../i18n";
-import { api, errorText, onModelUpdated, type ComputeDevice, type DeviceList, type ModelStatus } from "../lib/api";
+import {
+  api,
+  errorText,
+  onModelUpdated,
+  type ComputeDevice,
+  type DeviceList,
+  type ModelStatus,
+  type RemoteServer,
+} from "../lib/api";
 import { bytes, duration } from "../lib/format";
 import { ErrorNote } from "./Modal";
 import Select, { Badge, type SelectOption } from "./Select";
@@ -50,6 +58,7 @@ const TIER_STYLES: Record<string, string> = {
   Balanced: "bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
   Accurate: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
   Large: "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+  Server: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
 };
 
 /** The model's Hugging Face repository, e.g. `LiquidAI/LFM2.5-VL-450M-GGUF`. */
@@ -68,7 +77,7 @@ export function modelOption(m: ModelStatus): SelectOption<string> {
     ),
     badge:
       m.state === "ready" ? (
-        <Badge tone="green">{translate("models.picker.downloaded")}</Badge>
+        <Badge tone="green">{translate(m.remote ? "models.picker.serverSet" : "models.picker.downloaded")}</Badge>
       ) : m.state === "downloading" ? (
         <Badge tone="sky">{m.size ? Math.floor((m.downloaded / m.size) * 100) : 0}%</Badge>
       ) : undefined,
@@ -122,7 +131,7 @@ function ModelCard({ model }: { model: ModelStatus }) {
     <div className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
-          <Cpu className="h-5 w-5" />
+          {model.remote ? <Server className="h-5 w-5" /> : <Cpu className="h-5 w-5" />}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -136,7 +145,9 @@ function ModelCard({ model }: { model: ModelStatus }) {
               {model.tier}
             </span>
             <span className="text-xs text-slate-500">
-              {t("models.card.sizes", { size: bytes(model.size), memory: bytes(model.memoryMb * 1e6) })}
+              {model.remote
+                ? t("models.server.onServer")
+                : t("models.card.sizes", { size: bytes(model.size), memory: bytes(model.memoryMb * 1e6) })}
             </span>
           </div>
           <p className="mt-0.5 text-sm text-slate-500">{model.description}</p>
@@ -149,7 +160,11 @@ function ModelCard({ model }: { model: ModelStatus }) {
         </div>
       </div>
 
-      {!model.supported ? (
+      {model.remote ? (
+        <p className="mt-3 text-xs text-slate-500">
+          {model.state === "ready" ? t("models.server.ready") : t("models.server.missing")}
+        </p>
+      ) : !model.supported ? (
         <p className="mt-3 text-sm text-amber-700 dark:text-amber-400">{t("models.card.unsupported")}</p>
       ) : model.state === "downloading" ? (
         <div className="mt-3 space-y-1.5">
@@ -235,6 +250,49 @@ function ModelCard({ model }: { model: ModelStatus }) {
           <ErrorNote>{model.error ?? error}</ErrorNote>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Where a remote model is asked: the server's address and, for servers that hold several, the model's name. */
+export function RemoteServerFields({
+  value,
+  onChange,
+  model,
+}: {
+  value: RemoteServer;
+  onChange: (server: RemoteServer) => void;
+  model: ModelStatus;
+}) {
+  const t = useT();
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label className="label" htmlFor="remote-url">
+          {t("models.server.url")}
+        </label>
+        <input
+          id="remote-url"
+          className="input font-mono"
+          placeholder="http://192.168.1.20:8080"
+          value={value.url}
+          onChange={(e) => onChange({ ...value, url: e.target.value })}
+        />
+        <p className="mt-1 text-xs text-slate-500">{t("models.server.urlHint")}</p>
+      </div>
+      <div>
+        <label className="label" htmlFor="remote-model">
+          {t("models.server.model")}
+        </label>
+        <input
+          id="remote-model"
+          className="input font-mono"
+          placeholder={model.name}
+          value={value.model}
+          onChange={(e) => onChange({ ...value, model: e.target.value })}
+        />
+        <p className="mt-1 text-xs text-slate-500">{t("models.server.modelHint", { name: model.name })}</p>
+      </div>
     </div>
   );
 }

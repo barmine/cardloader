@@ -5,6 +5,7 @@ const messages: Messages<typeof en> = {
   picker: {
     model: "모델",
     downloaded: "다운로드됨",
+    serverSet: "서버 설정됨",
   },
   card: {
     sizes: "다운로드 {size} · 메모리 약 {memory}",
@@ -33,6 +34,15 @@ const messages: Messages<typeof en> = {
     partly:
       "로드된 모델은 {layers}개 층 중 {gpu}개를 {runsOn}에서, 나머지는 CPU에서 실행합니다. GPU 여유 메모리가 부족했습니다.",
     fellBack: "GPU에서 모델을 로드하지 못해 CPU에서 실행합니다({error}).",
+  },
+  server: {
+    onServer: "내 서버에서 실행 · 다운로드 필요 없음",
+    ready: "준비됨: 내 서버에 요청합니다. 각 카드의 사진이 네트워크를 통해 전송됩니다.",
+    missing: "설정 › 로컬 모델에서 서버 주소를 입력하고 저장하면 세션에서 사용할 수 있습니다.",
+    url: "서버 주소",
+    urlHint: "OpenAI 호환 서버: llama-server, LM Studio 또는 vLLM. 예: http://192.168.1.20:8080",
+    model: "서버의 모델 이름",
+    modelHint: "비워 두면 “{name}”을(를) 보냅니다. llama-server는 무시합니다.",
   },
   compare: {
     title: "로컬 모델과 비교",

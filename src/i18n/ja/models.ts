@@ -5,6 +5,7 @@ const messages: Messages<typeof en> = {
   picker: {
     model: "モデル",
     downloaded: "ダウンロード済み",
+    serverSet: "サーバー設定済み",
   },
   card: {
     sizes: "ダウンロード {size} · メモリ 約{memory}",
@@ -33,6 +34,15 @@ const messages: Messages<typeof en> = {
     partly:
       "読み込まれたモデルは{layers}層のうち{gpu}層を{runsOn}で、残りをCPUで実行しています。GPUの空きメモリが足りませんでした。",
     fellBack: "GPUでモデルを読み込めなかったため、CPUで実行しています（{error}）。",
+  },
+  server: {
+    onServer: "自分のサーバーで実行 · ダウンロード不要",
+    ready: "準備完了: 自分のサーバーに問い合わせます。各カードの画像はネットワーク経由で送られます。",
+    missing: "設定 › ローカルモデルでサーバーのアドレスを入力して保存すると、セッションで使えるようになります。",
+    url: "サーバーのアドレス",
+    urlHint: "OpenAI互換のサーバー（llama-server、LM Studio、vLLM）。例: http://192.168.1.20:8080",
+    model: "サーバー上のモデル名",
+    modelHint: "空欄なら「{name}」を送ります。llama-serverでは無視されます。",
   },
   compare: {
     title: "ローカルモデルと比較",

@@ -5,6 +5,7 @@ export default {
   picker: {
     model: "Model",
     downloaded: "Downloaded",
+    serverSet: "Server set",
   },
   card: {
     sizes: "{size} download · ~{memory} memory",
@@ -34,6 +35,16 @@ export default {
     partly:
       "The loaded model runs {gpu} of its {layers} layers on {runsOn} and the rest on the CPU: the GPU's free memory couldn't hold it all.",
     fellBack: "The GPU couldn't load the model, so it runs on the CPU ({error}).",
+  },
+  /** A model on the user's own server (`local::remote`). */
+  server: {
+    onServer: "Runs on your own server · nothing to download",
+    ready: "Ready: asked on your server. The pictures of each card go there over your network.",
+    missing: "Set your server's address in Settings › Local models and save, then sessions can use it.",
+    url: "Server address",
+    urlHint: "An OpenAI-compatible server: llama-server, LM Studio or vLLM, e.g. http://192.168.1.20:8080",
+    model: "Model name on the server",
+    modelHint: "Leave it empty to send “{name}”. llama-server ignores it.",
   },
   compare: {
     title: "Compare with a local model",

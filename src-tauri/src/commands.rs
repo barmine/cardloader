@@ -56,8 +56,10 @@ pub async fn save_settings(
     settings: Settings,
 ) -> Result<SettingsView> {
     let device = local::Device::from_setting(&settings.local_device);
+    let remote = settings.remote_server.endpoint();
     state.settings.update(settings)?;
     state.runner.local.set_device(device);
+    state.runner.local.set_remote(remote);
     mcp.apply().await;
     Ok(state.settings.view())
 }

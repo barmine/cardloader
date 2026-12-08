@@ -390,6 +390,8 @@ export interface Settings {
   localModel: string;
   /** Where local models run: "" = the best GPU there is (else the CPU), "cpu", or a GPU's name ("Vulkan1"). */
   localDevice: string;
+  /** The user's own server for remote models. */
+  remoteServer: RemoteServer;
   ebay: EbaySettings;
   /** The user's listing title templates, the first that fits a card first; none = the built-in titles. */
   titles: TitleTemplate[];
@@ -444,6 +446,14 @@ export interface McpStatus {
 }
 
 /** The user's eBay developer keyset (the Cert ID is kept apart, like the API token) and what listings use. */
+/** A model server speaking the OpenAI-compatible chat API (llama-server, LM Studio, vLLM). */
+export interface RemoteServer {
+  /** `http://host:8080`, `…/v1` or the whole `…/v1/chat/completions`; empty = none. */
+  url: string;
+  /** The model's name on the server; empty = the catalog's. */
+  model: string;
+}
+
 export interface EbaySettings {
   sandbox: boolean;
   appId: string;
@@ -698,8 +708,10 @@ export interface ModelStatus {
   downloaded: number;
   state: "missing" | "downloading" | "ready";
   error: string | null;
-  /** This build can run local models. */
+  /** This build can run local models, or the model runs on the user's server. */
   supported: boolean;
+  /** Runs on the user's server (`settings.remoteServer`): nothing to download; "ready" once its address is saved. */
+  remote: boolean;
 }
 
 /** A device llama.cpp can run models on. */

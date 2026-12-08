@@ -29,7 +29,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { create } from "zustand";
 import { ebayReady } from "../components/Ebay";
-import { DevicePicker, ModelPicker, useModels } from "../components/LocalModels";
+import { DevicePicker, ModelPicker, RemoteServerFields, useModels } from "../components/LocalModels";
 import { ErrorNote } from "../components/Modal";
 import { toast } from "../components/Toast";
 import {
@@ -119,6 +119,8 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const [mcp, setMcp] = useState<McpStatus | null>(null);
   const models = useModels();
+  // ModelPicker shows the first model when the chosen one isn't in the list.
+  const chosenModel = models?.find((m) => m.id === draft?.localModel) ?? models?.[0];
   const updateAvailable = useUpdate((s) => (s.status === "available" ? s.info?.version : null));
   const showSetup = useSetupWizard((s) => s.show);
   // Another page can open Settings at a tab, and scroll to a part of it: navigate("/settings", { state: { section,
@@ -430,11 +432,19 @@ export default function SettingsPage() {
                 {models && (
                   <>
                     <ModelPicker models={models} value={draft.localModel} onChange={(id) => set("localModel", id)} />
-                    <DevicePicker
-                      value={draft.localDevice}
-                      onChange={(device) => set("localDevice", device)}
-                      model={models.find((m) => m.id === draft.localModel)}
-                    />
+                    {chosenModel?.remote ? (
+                      <RemoteServerFields
+                        value={draft.remoteServer}
+                        onChange={(server) => set("remoteServer", server)}
+                        model={chosenModel}
+                      />
+                    ) : (
+                      <DevicePicker
+                        value={draft.localDevice}
+                        onChange={(device) => set("localDevice", device)}
+                        model={chosenModel}
+                      />
+                    )}
                   </>
                 )}
               </Section>
