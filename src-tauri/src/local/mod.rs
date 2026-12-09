@@ -629,9 +629,9 @@ impl LocalModels {
         let (recognition, parsed) = if comic {
             identify::parse_comic(&answers[0], answers.get(1).map(String::as_str))
         } else if whole {
-            identify::parse_whole(&answers[0])
+            identify::parse_whole(&answers[0], kind)
         } else {
-            identify::parse_answers(&answers[0], answers.get(1).map(String::as_str))
+            identify::parse_answers(&answers[0], answers.get(1).map(String::as_str), kind)
         }
         .map_err(Error::Msg)?;
         let raw = json!({

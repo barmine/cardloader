@@ -120,6 +120,66 @@ pub const GAMES: &[(&str, &str, &str)] = &[
     ("other", "tcg", ""),
 ];
 
+/// Other names a model gives a game when no grammar holds it to `GAMES` (a server that ignores the field, e.g.
+/// LM Studio, Ollama or vLLM): (answer, id_type, category shown in the app).
+const GAME_ALIASES: &[(&str, &str, &str)] = &[
+    ("pokémon", "tcg", "Pokemon"),
+    ("magic_the_gathering", "tcg", "Magic The Gathering"),
+    ("mtg", "tcg", "Magic The Gathering"),
+    ("yu_gi_oh", "tcg", "Yu-Gi-Oh!"),
+    ("yu_gi_oh!", "tcg", "Yu-Gi-Oh!"),
+    ("disney_lorcana", "tcg", "Lorcana"),
+    ("nascar", "sport", "Racing"),
+    ("racing", "sport", "Racing"),
+    ("auto_racing", "sport", "Racing"),
+    ("motorsport", "sport", "Racing"),
+    ("motorsports", "sport", "Racing"),
+    ("formula_1", "sport", "Racing"),
+    ("f1", "sport", "Racing"),
+    ("indycar", "sport", "Racing"),
+    ("nfl", "sport", "Football"),
+    ("american_football", "sport", "Football"),
+    ("nba", "sport", "Basketball"),
+    ("mlb", "sport", "Baseball"),
+    ("nhl", "sport", "Hockey"),
+    ("ice_hockey", "sport", "Hockey"),
+    ("mls", "sport", "Soccer"),
+    ("football_(soccer)", "sport", "Soccer"),
+    ("ufc", "sport", "MMA"),
+    ("mma", "sport", "MMA"),
+    ("golf", "sport", ""),
+    ("tennis", "sport", ""),
+    ("boxing", "sport", ""),
+    ("wrestling", "sport", ""),
+    ("wwe", "sport", ""),
+    ("comic", "comics", "Comics"),
+];
+
+/// The card's (id_type, category) from the model's `game` answer. The session's kind wins, as its grammar would
+/// have made it: a sports session's card is a sports card whatever the model called its game, and an answer that
+/// names no known game is the session's kind (trading cards when the session leaves it to the model).
+fn game_of(answer: &str, kind: IdMode) -> (&'static str, String) {
+    let key = answer.trim().to_lowercase().replace([' ', '-'], "_");
+    let found = GAMES
+        .iter()
+        .chain(GAME_ALIASES)
+        .find(|g| g.0 == key)
+        .map(|g| (g.1, g.2.to_string()));
+    let session = match kind {
+        IdMode::Tcg => Some("tcg"),
+        IdMode::Sport => Some("sport"),
+        IdMode::Comics => Some("comics"),
+        IdMode::Auto | IdMode::Slab => None,
+    };
+    match (found, session) {
+        (Some((t, category)), Some(s)) if t == s => (t, category),
+        // The model named another kind than the session holds: the session's, keeping no category.
+        (_, Some(s)) => (s, String::new()),
+        (Some(found), None) => found,
+        (None, None) => ("tcg", String::new()),
+    }
+}
+
 const GRAMMAR_COMMON: &str = r#"s80 ::= "\"" char{0,80} "\""
 s24 ::= "\"" char{0,24} "\""
 s16 ::= "\"" char{0,16} "\""
@@ -274,7 +334,11 @@ fn collector_number(raw: &str, verbatim: bool) -> String {
 }
 
 /// The two answers as a recognition, plus the parsed answers for the stored raw response.
-pub fn parse_answers(card: &str, strip: Option<&str>) -> Result<(Recognition, Value), String> {
+pub fn parse_answers(
+    card: &str,
+    strip: Option<&str>,
+    kind: IdMode,
+) -> Result<(Recognition, Value), String> {
     let card_raw = json_object(card)?;
     let a: Answer = serde_json::from_value(card_raw.clone()).map_err(|e| e.to_string())?;
     let strip_raw = strip.and_then(|s| json_object(s).ok());
@@ -290,7 +354,7 @@ pub fn parse_answers(card: &str, strip: Option<&str>) -> Result<(Recognition, Va
         ..a
     };
     Ok((
-        recognition(answer),
+        recognition(answer, kind),
         json!({"card": card_raw, "strip": strip_raw}),
     ))
 }
@@ -301,14 +365,14 @@ pub fn is_sport(card: &str) -> bool {
         .ok()
         .and_then(|v| v.get("game").and_then(Value::as_str).map(str::to_string))
         .unwrap_or_default();
-    GAMES.iter().any(|g| g.0 == game.trim() && g.1 == "sport")
+    game_of(&game, IdMode::Auto).0 == "sport"
 }
 
 /// The answer to `whole_prompt` as a recognition, plus the parsed answer for the stored raw response.
-pub fn parse_whole(text: &str) -> Result<(Recognition, Value), String> {
+pub fn parse_whole(text: &str, kind: IdMode) -> Result<(Recognition, Value), String> {
     let raw = json_object(text)?;
     let answer: Answer = serde_json::from_value(raw.clone()).map_err(|e| e.to_string())?;
-    Ok((recognition(answer), json!({ "card": raw })))
+    Ok((recognition(answer, kind), json!({ "card": raw })))
 }
 
 /// A comic's answers as a recognition: the cover's (`COMIC_PROMPT`), or a small model's about the cover
@@ -341,11 +405,11 @@ pub fn parse_comic(cover: &str, top: Option<&str>) -> Result<(Recognition, Value
     }
     // The session says they are comics; the questions don't ask.
     answer.game = "comics".into();
-    Ok((recognition(answer), raw))
+    Ok((recognition(answer, IdMode::Comics), raw))
 }
 
-fn recognition(a: Answer) -> Recognition {
-    let game = GAMES.iter().find(|g| g.0 == a.game.trim());
+fn recognition(a: Answer, kind: IdMode) -> Recognition {
+    let (id_type, category) = game_of(&a.game, kind);
     let year: String = clean(&a.year)
         .chars()
         .filter(char::is_ascii_digit)
@@ -363,10 +427,10 @@ fn recognition(a: Answer) -> Recognition {
         } else {
             String::new()
         },
-        card_number: collector_number(&a.card_number, game.is_some_and(|g| g.1 != "tcg")),
+        card_number: collector_number(&a.card_number, id_type != "tcg"),
         set_name: clean(&a.set_name),
         year: if year.len() == 4 { year } else { String::new() },
-        subcategory: game.map(|g| g.2.to_string()).unwrap_or_default(),
+        subcategory: category,
         ..Default::default()
     };
     if !card.name.is_empty() {
@@ -387,7 +451,7 @@ fn recognition(a: Answer) -> Recognition {
             .join(" ");
     }
     Recognition {
-        id_type: game.map(|g| g.1).unwrap_or("tcg").to_string(),
+        id_type: id_type.to_string(),
         confidence: (!card.name.is_empty()).then(|| LOCAL_CONFIDENCE.to_string()),
         card,
         ..Default::default()
@@ -403,6 +467,7 @@ mod tests {
         let (r, raw) = parse_answers(
             r#"{"name": "Charizard ex", "year": "©2023 Pokémon", "game": "pokemon"}"#,
             Some(r#"{"card_number": "125197", "set_code": "obf"}"#),
+            IdMode::Auto,
         )
         .unwrap();
         assert_eq!(r.card.full_name, "Charizard ex (OBF) #125/197");
@@ -423,6 +488,7 @@ mod tests {
         let (r, _) = parse_answers(
             "```json\n{\"name\":\"Shohei Ohtani\",\"year\":\"18\",\"game\":\"baseball\"}\n```",
             Some("[{\"card_number\": \"#1019\", \"set_code\": \"CHRIS RAHN\"}]"),
+            IdMode::Auto,
         )
         .unwrap();
         assert_eq!(r.id_type, "sport");
@@ -432,9 +498,14 @@ mod tests {
         assert_eq!(collector_number("SV107", false), "SV107");
         assert_eq!(collector_number("TG05/TG30", false), "TG05/TG30");
         assert_eq!(r.card.year, "");
-        let (empty, _) = parse_answers(r#"{"name":"","year":"","game":"other"}"#, None).unwrap();
+        let (empty, _) = parse_answers(
+            r#"{"name":"","year":"","game":"other"}"#,
+            None,
+            IdMode::Auto,
+        )
+        .unwrap();
         assert!(empty.card.full_name.is_empty() && empty.confidence.is_none());
-        assert!(parse_answers("I cannot see a card", None).is_err());
+        assert!(parse_answers("I cannot see a card", None, IdMode::Auto).is_err());
     }
 
     #[test]
@@ -442,8 +513,7 @@ mod tests {
         // A sports card's front and back: the number, year and set come from the back.
         let (r, raw) = parse_whole(
             r#"{"name": "Austin Reaves", "card_number": "No. 76", "set_name": "2023 Panini Prizm Basketball",
-                "set_code": "", "year": "2023", "game": "basketball"}"#,
-        )
+                "set_code": "", "year": "2023", "game": "basketball"}"#, IdMode::Auto)
         .unwrap();
         assert_eq!(r.id_type, "sport");
         assert_eq!(
@@ -463,6 +533,7 @@ mod tests {
         let (two, _) = parse_answers(
             r#"{"name": "Pikachu", "year": "2023", "game": "pokemon", "set_name": "Pikachu"}"#,
             None,
+            IdMode::Auto,
         )
         .unwrap();
         assert!(two.card.set_name.is_empty());
@@ -486,14 +557,12 @@ mod tests {
         // The answer's game tells a sports card.
         let (r, _) = parse_whole(
             r#"{"name": "Mike Trout", "card_number": "T87-12", "set_name": "2022 Topps", "set_code": "",
-                "year": "2022", "game": "baseball"}"#,
-        )
+                "year": "2022", "game": "baseball"}"#, IdMode::Auto)
         .unwrap();
         assert_eq!(r.card.card_number, "T87-12");
         let (r, _) = parse_whole(
             r#"{"name": "Pikachu", "card_number": "D025/202", "set_name": "", "set_code": "", "year": "",
-                "game": "pokemon"}"#,
-        )
+                "game": "pokemon"}"#, IdMode::Auto)
         .unwrap();
         assert_eq!(r.card.card_number, "025/202");
     }
@@ -615,5 +684,56 @@ mod tests {
             r#"{"name": "Pikachu", "year": "1999", "game": "pokemon"}"#
         ));
         assert!(!is_sport("not json"));
+    }
+
+    #[test]
+    fn a_game_no_grammar_held_is_read_by_the_session() {
+        // What a server that ignores the grammar sent (LM Studio, Ollama, vLLM): a racing card, in a code fence.
+        let fenced = "```json\n{\n  \"name\": \"Kyle Busch\",\n  \"card_number\": \"\",\n  \"set_name\": \"Panini Prizm\",\n  \"set_code\": \"\",\n  \"year\": \"\",\n  \"game\": \"NASCAR\"\n}\n```";
+        for kind in [IdMode::Sport, IdMode::Auto] {
+            let (r, _) = parse_whole(fenced, kind).unwrap();
+            assert_eq!(
+                (
+                    r.id_type.as_str(),
+                    r.card.subcategory.as_str(),
+                    r.card.name.as_str()
+                ),
+                ("sport", "Racing", "Kyle Busch"),
+                "{kind:?}"
+            );
+        }
+        // The session's kind wins over the model's, as its grammar would have.
+        let pokemon = r#"{"name":"Pikachu","year":"","game":"pokemon"}"#;
+        assert_eq!(
+            parse_answers(pokemon, None, IdMode::Sport)
+                .unwrap()
+                .0
+                .id_type,
+            "sport"
+        );
+        assert_eq!(
+            parse_answers(pokemon, None, IdMode::Auto)
+                .unwrap()
+                .0
+                .id_type,
+            "tcg"
+        );
+        // A game no one knows is the session's kind; with Auto, a trading card as before.
+        let odd = r#"{"name":"X","year":"","game":"Cornhole"}"#;
+        assert_eq!(
+            parse_answers(odd, None, IdMode::Sport).unwrap().0.id_type,
+            "sport"
+        );
+        assert_eq!(
+            parse_answers(odd, None, IdMode::Auto).unwrap().0.id_type,
+            "tcg"
+        );
+        assert_eq!(
+            game_of(" Yu-Gi-Oh ", IdMode::Auto),
+            ("tcg", "Yu-Gi-Oh!".to_string())
+        );
+        assert!(is_sport(
+            r#"{"name":"Kyle Busch","year":"","game":"NASCAR"}"#
+        ));
     }
 }
