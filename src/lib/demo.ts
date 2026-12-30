@@ -1032,6 +1032,20 @@ const models: ModelStatus[] = [
     homepage: "https://huggingface.co/Qwen/Qwen3.8-Flash-Next",
     remote: true,
   },
+  {
+    ...lfm,
+    ...qwen,
+    id: "qwen4-35b-a3b",
+    name: "Qwen4-35B-A3B",
+    tier: "Server",
+    params: "35B",
+    memoryMb: 0,
+    size: 0,
+    description:
+      "Alibaba's Qwen4-35B-A3B (a multimodal mixture of experts: 35B parameters, 3B active per token), run on your own server rather than in the app: llama-server, LM Studio, vLLM or Ollama with the model loaded. Set the server's address below. Reads the whole card at once, and the back with it when the session reads both sides. Pictures go over your network.",
+    homepage: "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    remote: true,
+  },
 ];
 models[0] = { ...models[0], state: "ready", downloaded: models[0].size };
 const modelById = (id: string) => models.find((m) => m.id === id)!;

@@ -411,6 +411,27 @@ pub const MODELS: &[ModelSpec] = &[
         model: NO_FILE,
         mmproj: NO_FILE,
     },
+    ModelSpec {
+        id: "qwen4-35b-a3b",
+        name: "Qwen4-35B-A3B",
+        tier: "Server",
+        params: "35B",
+        description: "Alibaba's Qwen4-35B-A3B (a multimodal mixture of experts: 35B parameters, 3B active per token), \
+                      run on your own server rather than in the app: llama-server, LM Studio, vLLM or Ollama with the \
+                      model loaded. Set the server's address below. Reads the whole card at once, and the back with \
+                      it when the session reads both sides. Pictures go over your network.",
+        // Nothing runs here: the server holds the model.
+        memory_mb: 0,
+        maker: "Alibaba's Qwen team",
+        license_name: APACHE_LICENSE,
+        license_url: APACHE_LICENSE_URL,
+        commercial_limit: false,
+        homepage: "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+        profile: Profile::GENERAL,
+        remote: true,
+        model: NO_FILE,
+        mmproj: NO_FILE,
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static ModelSpec> {
