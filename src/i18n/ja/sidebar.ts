@@ -4,9 +4,11 @@ import type en from "../en/sidebar";
 const messages: Messages<typeof en> = {
   nav: {
     home: "ホーム",
+    chat: "チャット",
     sessions: "セッション",
     cards: "カード",
     settings: "設定",
+    marketplaces: "マーケット",
   },
   unsavedSettings: "未保存の設定",
   poweredBy: "Powered by Ximilar",

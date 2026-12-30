@@ -20,16 +20,18 @@ const messages: Messages<typeof en> = {
   tabs: {
     ximilar: "Ximilar API",
     models: "ローカルモデル",
+    llm: "LLMサービス",
     sessions: "新しいセッション",
     ebay: "販売",
     scanner: "スキャナー",
     agents: "AIエージェント",
     shortcuts: "キーボードショートカット",
+    backup: "バックアップ",
     about: "情報",
   },
   ximilar: {
     title: "Ximilar API",
-    text: "Cardloaderはあなたのトークンを使って、XimilarのCollectibles RecognitionとCard Grading APIを呼び出します。トークンは<link>Ximilar App</link>のプロフィールで確認できます。",
+    text: "Cardloaderはあなたのトークンを使って、XimilarのCollectibles RecognitionとCard Grading APIを呼び出します。トークンは<link>Ximilar App</link>のプロフィールで確認できます。アカウントをお持ちでない場合は<signup>こちらから登録</signup>してください。Collectibles RecognitionにはBusinessプランまたはトライアルが必要です。",
     token: "APIトークン",
     tokenPlaceholder: "APIトークンを貼り付け",
     saveToken: "トークンを保存",
@@ -50,6 +52,21 @@ const messages: Messages<typeof en> = {
   models: {
     title: "ローカルモデル",
     text: "このパソコン上で無料・オフラインでカードを識別する画像認識モデルです。大きいモデルほど小さな文字を確実に読み取れますが、動作が遅く、より多くのメモリが必要です。Ximilarのセッションで<b>⋯ → ローカルモデルと比較…</b>を使うと、あなたのカードで各モデルの精度を確認できます。選択したモデルが新しいセッションで使われます。",
+  },
+  llm: {
+    title: "LLMサービス",
+    text: "OpenAI、Claude、OpenRouterのモデルで、APIと自分のキーを使ってカードを識別、グレーディング、切り抜きします。「新しいセッション」で<b>LLMサービス（API）</b>を選んでください。カードの画像はサービスに送られ、料金はトークン単位であなたのアカウントに請求されます。",
+    service: "新しいセッションの最初のサービス",
+    key: "APIキー",
+    keyPlaceholder: "{service}のAPIキーを貼り付け",
+    getKey: "キーを取得",
+    test: "キーをテスト",
+    works: { other: "キーは有効です：モデル{count}件" },
+    model: "既定のモデル",
+    modelHint: "セッションで別のモデルを指定しないときに使います。",
+    openrouterHint: "1つのキーで多くの会社のモデルを使えます。",
+    keySaved: "APIキー保存済み",
+    unsaved: "このキーはまだ保存されていません。",
   },
   sessions: {
     identification: "識別",
@@ -81,7 +98,11 @@ const messages: Messages<typeof en> = {
     saveCrops: "切り抜いた画像も保存",
     agentTitle: "AIエージェント",
     agentText:
-      "「AIエージェント」で接続したClaudeなどが各カードを画像から読み取り、価格付けや切り抜きもできます。グレーディングはXimilarまたはローカルモデルを使います。",
+      "「AIエージェント」で接続したClaudeなどが各カードを画像から読み取り、価格付け、グレーディング、切り抜きもできます。グレーディングは、「新しいセッション」の「グレーディング」タブでエージェントを選ばない限りXimilarを使います。",
+    llmTitle: "LLMサービス",
+    llmText:
+      "OpenAI、Claude、OpenRouterを自分のAPIキーで使います。大規模モデルが各カードを画像から読み取り、グレーディングと切り抜きもできます。料金はサービスがトークン単位で請求します。価格や候補はありません。",
+    llmUses: "新しいセッションでは{service}の{model}を使います。<link>LLMサービスで変更</link>",
   },
   scanner: {
     title: "スキャナー",
@@ -129,7 +150,7 @@ const messages: Messages<typeof en> = {
       delete: "削除",
       deleteHint: "カードとセッション（Cards Cloud上のものも含む）",
       market: "マーケットプレイス",
-      marketHint: "eBayの下書き、出品の公開と取り下げ、WhatnotとShopifyのエクスポート（画像をアップロードします）",
+      marketHint: "eBayの出品の準備・公開・取り下げ、WhatnotとShopifyのエクスポート（画像をアップロードします）",
       settings: "設定",
       settingsHint: "新しいセッションの既定値（トークンやキーは対象外）",
       web: "インターネットを検索",
@@ -143,7 +164,7 @@ const messages: Messages<typeof en> = {
     saveToStart: "保存すると開始します。",
     instructions: {
       label: "あなたの指示",
-      hint: "すべてのセッションで、エージェントが識別・価格付け・切り抜きをするカードごとに渡されます。セッションごとに指示を追加することもできます。",
+      hint: "すべてのセッションで、エージェントが識別・価格付け・グレーディング・切り抜きをするカードごとに渡されます。セッションごとに指示を追加することもできます。",
       placeholder:
         "例：パラレルは、カードの仕上げやシリアル番号から分かる場合だけ、セットのチェックリストの名前で書く（Green Wave、Blue Refractor）。デザインの色で判断しない。",
     },
@@ -184,6 +205,67 @@ const messages: Messages<typeof en> = {
   },
   language: {
     text: "Cardloaderの画面の言語です。エクスポート、カード名、Ximilarからのメッセージはそのままです。",
+  },
+  appearance: {
+    title: "外観",
+    text: "ライト、ダーク、またはコンピューターの設定に合わせます。",
+    system: "コンピューターに合わせる",
+    light: "ライト",
+    dark: "ダーク",
+  },
+  backup: {
+    title: "すべてをバックアップ",
+    text: "Cardloaderが保存しているすべてを1つのファイルにまとめます：セッション、カード、コレクション、箱、販売記録、設定、カードから作成した画像。安全な場所に保管するか、別のコンピューターで復元できます。",
+    originals: "自分の画像も含める",
+    originalsHint:
+      "カードの読み取り元になった、自分のフォルダー内のファイルです。別のコンピューターでは、切り抜き、エクスポート、eBayの画像に必要です。なくてもカードのプレビューは表示されます。バックアップは大きくなります。",
+    save: "バックアップを保存…",
+    starting: "開始しています…",
+    files: "{done} / {total} ファイル",
+    saved: "バックアップを保存しました（{size}）",
+    show: "フォルダーで表示",
+    notIncluded:
+      "バックアップに含まれないもの：APIトークン、eBayのサインイン、その他のキー（別のコンピューターでは再入力してください）、ダウンロードしたローカルモデル、自分のフォルダーに保存した切り抜き。",
+    restore: {
+      title: "バックアップを復元",
+      text: "このコンピューターのCardloaderの内容を、バックアップの内容ですべて置き換えます。完了のためにCardloaderが再起動します。",
+      choose: "バックアップを選択…",
+      confirmTitle: "このバックアップを復元しますか？",
+      made: "作成日時",
+      version: "Cardloaderのバージョン",
+      sessions: "セッション",
+      cards: "カード",
+      pictures: "ファイル",
+      withOriginals: "{files} + 自分の画像 {originals}",
+      size: "サイズ",
+      warning:
+        "このコンピューターにあるすべてのセッション、カード、設定が置き換えられ、元に戻せません。必要になるかもしれない場合は、先にバックアップを保存してください。このコンピューターのAPIトークンとその他のキーは残ります。",
+      confirm: "すべて置き換えて再起動",
+      restarting: "Cardloaderを再起動しています…",
+    },
+    clear: {
+      title: "すべてのデータを削除",
+      text: "このコンピューターのCardloaderから、すべてのセッションとカードを、Cardloaderが作成した画像ごと削除します。チャットの会話も削除されます。設定、APIトークン、その他のキーは残ります。",
+      choose: "すべてのデータを削除…",
+      confirmTitle: "すべてのデータを削除しますか？",
+      groups: "コレクションと箱",
+      chats: "会話",
+      onEbay: "eBayに出品があるカード",
+      alsoGroups: "コレクションと箱も削除する",
+      groupsKept: "カードのない状態で残ります。",
+      warning:
+        "このコンピューターにあるすべてのセッション、カード、販売記録が削除され、元に戻せません。必要になるかもしれない場合は、先にバックアップを保存してください。ご自身の画像フォルダーには手を加えず、Cards Cloudのコピーも残ります。",
+      running: "実行中のセッションは先に停止されます。",
+      ebay: {
+        other:
+          "{count}枚のカードにeBayの出品（未公開、予約済み、出品中）があります。出品はeBayに残りますが、Cardloaderからは変更も終了もできなくなります。終了するには、先に「マーケット」ページでeBayから削除してください。",
+      },
+      leaveListings: "それでも削除し、出品はeBayに残す",
+      nothing: "削除するものはありません。",
+      confirm: "すべて削除",
+      deleting: "削除中…",
+      done: "すべてのデータを削除しました。",
+    },
   },
   shortcuts: {
     text: "どこでも ? を押すと表示されます。macOSではCommandキー（⌘）、WindowsとLinuxではCtrlを使います。",
@@ -230,10 +312,17 @@ const messages: Messages<typeof en> = {
       sandbox: "サンドボックス",
       sandboxHint: "テスト出品",
       appId: "App ID（Client ID）",
+      appIdInfo:
+        "キーセットの公開名です。developer.ebay.comでApplication Keysを開くと、ここで選んだ環境のキーセットのApp ID（Client ID）として表示されています。",
       ruName: "RuName（eBay Redirect URL名）",
+      ruNameInfo:
+        "キーセットのサインイン設定の名前で、Cardloaderがアカウントを接続するのに必要です。ウェブアドレスではありません。developer.ebay.comでApplication Keys › User Tokens › Get a Token from eBay via Your Applicationを開き、eBay Redirect URLを追加すると、そこにRuNameが表示されます。",
       certId: "Cert ID（Client Secret）",
+      certIdInfo:
+        "キーセットの秘密の値で、パスワードのようなものです。他人に教えないでください。developer.ebay.comでApplication Keysを開くと、同じキーセットのCert ID（Client Secret）として表示されています。",
       certPlaceholder: "Cert IDを貼り付け",
       certNote: "APIトークンと一緒に保存されます。キーを変更するとeBayとの接続が解除されます。",
+      unsaved: "上のキーはまだ保存されていません。",
       search:
         "このキーで、あなたやAIエージェントがカードのeBay出品中リストを検索して価格帯を調べることもできます（eBayへのログインは不要）。",
       searchSite: "価格を検索するサイト",
@@ -257,7 +346,10 @@ const messages: Messages<typeof en> = {
     },
     listings: {
       title: "出品",
-      text: "新しい出品で使う設定です。カードはeBay US（EBAY_US）に米ドル建てで、各1点ずつ、売れるまで固定価格で出品されます。",
+      text: "新しい出品で使う設定です。カードはここで選んだサイトに、そのサイトの通貨で、各1点ずつ、売れるまで固定価格で出品されます。",
+      site: "出品先",
+      siteHint:
+        "出品はそのサイトの言語で書かれ、その通貨で価格が付きます。配送・支払い・返品ポリシーはサイトごとのものなので、別のサイトでは選び直してください。",
       loading: "eBayアカウントを読み込み中…",
       policiesOff:
         "このアカウントではビジネスポリシーがオフになっていますが、出品にはビジネスポリシーが必要です。オンにしてから、Seller Hubで配送、支払い、返品のポリシーを作成してください。",
@@ -273,6 +365,14 @@ const messages: Messages<typeof en> = {
       addLocation: "発送元を追加",
       reload: "ポリシーを再読み込み",
       reloadHint: "eBayでポリシーを変更しましたか？ここで再読み込みしてから保存してください。",
+    },
+    description: {
+      title: "出品の説明",
+      text: "すべてのeBay出品の説明に書かれる内容です。空欄の場合はCardloaderが書きます（タイトル、カードについて分かっていること、画像が実際に販売するカードであること）。配送、返品、あいさつなどを加えるには独自の説明を書いてください。個別の出品には、「マーケット」ページの出品オプションで独自の説明を付けられます。",
+      placeholder:
+        "空欄にするとCardloaderの説明になります。例：\n\nスリーブとトップローダーに入れて1営業日以内に発送します。\n\n{details}",
+      changed:
+        "保存後も、すでにeBayにある出品の説明は、「マーケット」ページで更新するまで変わりません。そこでは「変更あり」と表示されます。",
     },
     hosting: {
       title: "画像のホスティング",

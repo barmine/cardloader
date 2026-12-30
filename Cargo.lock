@@ -519,7 +519,7 @@ dependencies = [
 
 [[package]]
 name = "cardloader"
-version = "0.8.12-rc.1"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -554,11 +554,12 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "wiremock",
+ "zip",
 ]
 
 [[package]]
 name = "cardloader-twain"
-version = "0.8.12-rc.1"
+version = "1.0.0"
 dependencies = [
  "libloading 0.8.9",
  "png 0.17.16",
@@ -7008,6 +7009,7 @@ checksum = "caa8cd6af31c3b31c6631b8f483848b91589021b28fffe50adada48d4f4d2ed1"
 dependencies = [
  "arbitrary",
  "crc32fast",
+ "flate2",
  "indexmap 2.14.2",
  "memchr",
 ]

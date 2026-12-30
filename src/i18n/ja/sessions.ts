@@ -76,10 +76,16 @@ const messages: Messages<typeof en> = {
     status: "ステータス",
     copies: "このカード（名前・セット・番号が同じ）を{count}枚持っています",
     synced: "同期済み",
+    resize: "{column}：ドラッグして幅を変更、ダブルクリックで標準の幅",
     sort: "並べ替え",
     certificate: "証明書 {number}",
     ebayRange: "eBay",
     ebayRangeTitle: { other: "eBayに{count}件 · 平均 {average} · 中央値 {median}" },
+  },
+  ximilarApp: {
+    view: "Ximilar Appで表示",
+    viewTitle: "Ximilar Appで表示（そこでの変更は戻りません）",
+    cardsCloud: "Ximilar AppのCards Cloud",
   },
 };
 export default messages;

@@ -40,6 +40,8 @@ export default {
     localTitle: "Read by the local model on this computer: no match score",
     agent: "AI agent",
     agentTitle: "Identified by an AI agent from the card's pictures: no match score",
+    llm: "LLM",
+    llmTitle: "Read by an LLM service from the card's pictures: no match score",
   },
   picked: "Picked",
   pickedTitle: "You picked this match from the candidates",
@@ -58,6 +60,7 @@ export default {
     ximilar: "Ximilar API",
     local: "Local model",
     agent: "AI agent (MCP)",
+    llm: "LLM service (API)",
   },
   idMode: {
     auto: "Auto-detect",
@@ -65,6 +68,14 @@ export default {
     sport: "Sports cards",
     comics: "Comics",
     slab: "Graded slabs",
+  },
+  /** The session header's badge: what Ximilar is told the cards are. */
+  idModeShort: {
+    auto: "Auto",
+    tcg: "TCG",
+    sport: "Sport",
+    comics: "Comics",
+    slab: "Slab",
   },
   grading: {
     off: "Off",

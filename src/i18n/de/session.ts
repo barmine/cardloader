@@ -15,7 +15,8 @@ const messages: Messages<typeof en> = {
   upload: "Hochladen",
   uploadTitle: "Diese Sitzung in Ximilar Cards Cloud hochladen",
   publishOnEbay: "Auf eBay veröffentlichen",
-  publishOnEbayTitle: "Die Entwürfe veröffentlichen: Sie gehen auf eBay live",
+  publishOnEbayTitle:
+    "Die vorbereiteten Angebote veröffentlichen: Sie gehen auf eBay live, sofort oder zu einem Zeitpunkt deiner Wahl",
   sellMenu: "Karten anbieten oder exportieren",
   sellExport: "Verkaufen / Export",
   sessionActions: "Sitzungsaktionen",
@@ -32,6 +33,9 @@ const messages: Messages<typeof en> = {
     cropping: "{count} im Zuschnitt",
     pricing: "{count} in Preisermittlung",
     waitingForAgent: "{count} warten auf den KI-Agenten",
+    tokens: { one: "{count} Token", other: "{count} Tokens" },
+    tokensTitle:
+      "Tokens, die der LLM-Dienst für diese Karten verarbeitet hat: {input} gelesen (Fragen und Bilder), {output} geschrieben",
   },
   cloud: {
     notSynced: "Cards Cloud: nicht synchronisiert",
@@ -90,9 +94,28 @@ const messages: Messages<typeof en> = {
     title: "Auf eBay veröffentlichen?",
     confirm: { one: "{count} Angebot veröffentlichen", other: "{count} Angebote veröffentlichen" },
     text: {
-      one: "Der Entwurf geht auf eBay live, zum Preis aus dem Entwurf. Sobald gelistet oder verkauft, fallen eBay-Gebühren an.",
+      one: "Das Angebot geht auf eBay live, zu dem Preis, mit dem es vorbereitet wurde. Sobald gelistet oder verkauft, fallen eBay-Gebühren an.",
       other:
-        "{count} Entwürfe gehen auf eBay live, zu den Preisen aus den Entwürfen. Sobald gelistet oder verkauft, fallen eBay-Gebühren an.",
+        "{count} Angebote gehen auf eBay live, zu den Preisen, mit denen sie vorbereitet wurden. Sobald gelistet oder verkauft, fallen eBay-Gebühren an.",
+    },
+    later: "Später live gehen",
+    date: "Datum",
+    time: "Uhrzeit",
+    laterHint:
+      "eBay zeigt das Angebot Käufern bis dahin nicht und startet es von selbst. Der Start darf höchstens 3 Wochen in der Zukunft liegen. Um das Angebot vorher zu ändern, bereite es hier erneut vor: Ein über eine App erstelltes Angebot lässt sich auf der eBay-Website nicht bearbeiten.",
+    schedule: { one: "{count} Angebot planen", other: "{count} Angebote planen" },
+    tooSoon: "Wähle einen Zeitpunkt, der mindestens 5 Minuten entfernt ist.",
+    tooLate: "eBay plant ein Angebot höchstens 3 Wochen im Voraus.",
+    move: {
+      title: {
+        one: "Start ändern",
+        other: "Start ändern",
+      },
+      text: {
+        one: "Das Angebot geht zum neuen Zeitpunkt auf eBay live. Bis dahin sehen Käufer es nicht.",
+        other: "{count} Angebote gehen zum neuen Zeitpunkt auf eBay live. Bis dahin sehen Käufer sie nicht.",
+      },
+      confirm: "Start ändern",
     },
   },
   deleteCards: {
@@ -124,16 +147,18 @@ const messages: Messages<typeof en> = {
   },
   ebay: {
     job: {
-      drafts: "Entwürfe werden erstellt",
+      drafts: "Angebote werden vorbereitet",
       publish: "wird veröffentlicht",
       refresh: "Angebote werden geprüft",
       remove: "wird entfernt",
       working: "in Arbeit",
+      update: "Angebote werden aktualisiert",
     },
     running: "eBay: {job}…",
     runningProgress: "eBay: {job} {done}/{total}…",
     status: "eBay: {status}",
-    drafts: { one: "{count} Entwurf", other: "{count} Entwürfe" },
+    drafts: { one: "{count} unveröffentlicht", other: "{count} unveröffentlicht" },
+    scheduled: { one: "{count} geplant", other: "{count} geplant" },
     listed: "{count} gelistet",
     sold: "{count} verkauft",
     nothingListed: "nichts gelistet",
@@ -244,17 +269,36 @@ const messages: Messages<typeof en> = {
       "Erkenne die Karten der Cardloader-Sitzung {name} (id {id}) über MCP, bis keine Karte mehr auf dich wartet.",
     price:
       "Bepreise die Karten der Cardloader-Sitzung {name} (id {id}) über MCP, bis keine Karte mehr auf dich wartet.",
+    grade: "Grade die Karten der Cardloader-Sitzung {name} (id {id}) über MCP, bis keine Karte mehr auf dich wartet.",
     crop: "Schneide die Karten der Cardloader-Sitzung {name} (id {id}) über MCP zu, bis keine Karte mehr auf dich wartet.",
     identifyPrice:
       "Erkenne und bepreise die Karten der Cardloader-Sitzung {name} (id {id}) über MCP, bis keine Karte mehr auf dich wartet.",
+    identifyGrade:
+      "Erkenne und grade die Karten der Cardloader-Sitzung {name} (id {id}) über MCP, bis keine Karte mehr auf dich wartet.",
     identifyCrop:
       "Erkenne die Karten der Cardloader-Sitzung {name} (id {id}) über MCP und schneide sie zu, bis keine Karte mehr auf dich wartet.",
+    priceGrade:
+      "Bepreise und grade die Karten der Cardloader-Sitzung {name} (id {id}) über MCP, bis keine Karte mehr auf dich wartet.",
     priceCrop:
       "Bepreise die Karten der Cardloader-Sitzung {name} (id {id}) über MCP und schneide sie zu, bis keine Karte mehr auf dich wartet.",
+    gradeCrop:
+      "Grade die Karten der Cardloader-Sitzung {name} (id {id}) über MCP und schneide sie zu, bis keine Karte mehr auf dich wartet.",
+    identifyPriceGrade:
+      "Erkenne, bepreise und grade die Karten der Cardloader-Sitzung {name} (id {id}) über MCP, bis keine Karte mehr auf dich wartet.",
     identifyPriceCrop:
       "Erkenne und bepreise die Karten der Cardloader-Sitzung {name} (id {id}) über MCP und schneide sie zu, bis keine Karte mehr auf dich wartet.",
+    identifyGradeCrop:
+      "Erkenne und grade die Karten der Cardloader-Sitzung {name} (id {id}) über MCP und schneide sie zu, bis keine Karte mehr auf dich wartet.",
+    priceGradeCrop:
+      "Bepreise und grade die Karten der Cardloader-Sitzung {name} (id {id}) über MCP und schneide sie zu, bis keine Karte mehr auf dich wartet.",
+    identifyPriceGradeCrop:
+      "Erkenne, bepreise und grade die Karten der Cardloader-Sitzung {name} (id {id}) über MCP und schneide sie zu, bis keine Karte mehr auf dich wartet.",
     withTitles: "{prompt} Schreibe auch den Angebotstitel jeder Karte.",
     copy: "Prompt kopieren",
+  },
+  agentGrading: {
+    one: "<b>{count} Karte</b> wartet darauf, dass dein KI-Agent sie gradet. Bitte ihn, z. B. in Claude: „{prompt}“",
+    other: "<b>{count} Karten</b> warten darauf, dass dein KI-Agent sie gradet. Bitte ihn, z. B. in Claude: „{prompt}“",
   },
   agentCropping: {
     one: "<b>{count} Karte</b> wartet darauf, dass dein KI-Agent ihre Ecken findet. Bitte ihn, z. B. in Claude: „{prompt}“",

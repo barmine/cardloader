@@ -20,16 +20,18 @@ const messages: Messages<typeof en> = {
   tabs: {
     ximilar: "Ximilar API",
     models: "Lokale Modelle",
+    llm: "LLM-Dienste",
     sessions: "Neue Sitzungen",
     ebay: "Verkaufen",
     scanner: "Scanner",
     agents: "KI-Agenten",
     shortcuts: "Tastenkürzel",
+    backup: "Backup",
     about: "Über",
   },
   ximilar: {
     title: "Ximilar API",
-    text: "Cardloader ruft mit deinem Token die Ximilar-APIs Collectibles Recognition und Card Grading auf. Du findest ihn in der <link>Ximilar App</link> unter deinem Profil.",
+    text: "Cardloader ruft mit deinem Token die Ximilar-APIs Collectibles Recognition und Card Grading auf. Du findest ihn in der <link>Ximilar App</link> unter deinem Profil. Noch kein Konto? <signup>Registrieren</signup> – Collectibles Recognition braucht den Business-Plan oder eine Testphase.",
     token: "API-Token",
     tokenPlaceholder: "API-Token einfügen",
     saveToken: "Token speichern",
@@ -50,6 +52,21 @@ const messages: Messages<typeof en> = {
   models: {
     title: "Lokale Modelle",
     text: "Bildmodelle, die Karten auf diesem Computer erkennen, kostenlos und offline. Größere Modelle lesen das Kleingedruckte zuverlässiger, sind aber langsamer und brauchen mehr Speicher; <b>⋯ → Mit lokalem Modell vergleichen…</b> in einer Ximilar-Sitzung zeigt, wie gut jedes bei deinen Karten ist. Das gewählte Modell nutzen neue Sitzungen.",
+  },
+  llm: {
+    title: "LLM-Dienste",
+    text: "Karten mit einem Modell von OpenAI, Claude oder OpenRouter erkennen, graden und zuschneiden, über dessen API und mit deinem eigenen Schlüssel: Wähle <b>LLM-Dienst (API)</b> in Neue Sitzung. Die Bilder der Karten werden an den Dienst gesendet, und er rechnet pro Token über dein Konto ab.",
+    service: "Neue Sitzungen beginnen mit",
+    key: "API-Schlüssel",
+    keyPlaceholder: "API-Schlüssel für {service} einfügen",
+    getKey: "Schlüssel holen",
+    test: "Schlüssel testen",
+    works: { one: "Der Schlüssel funktioniert: {count} Modell", other: "Der Schlüssel funktioniert: {count} Modelle" },
+    model: "Standardmodell",
+    modelHint: "Gilt, solange eine Sitzung kein anderes nennt.",
+    openrouterHint: "Ein Schlüssel für die Modelle vieler Anbieter.",
+    keySaved: "API-Schlüssel gespeichert",
+    unsaved: "Dieser Schlüssel ist noch nicht gespeichert.",
   },
   sessions: {
     identification: "Erkennung",
@@ -81,7 +98,11 @@ const messages: Messages<typeof en> = {
     saveCrops: "Zugeschnittene Karten auch speichern",
     agentTitle: "KI-Agent",
     agentText:
-      "Claude oder ein anderer unter KI-Agenten verbundener Agent liest jede Karte anhand ihrer Bilder und kann sie auch bepreisen und zuschneiden. Das Grading läuft über Ximilar oder das lokale Modell.",
+      "Claude oder ein anderer unter KI-Agenten verbundener Agent liest jede Karte anhand ihrer Bilder und kann sie auch bepreisen, graden und zuschneiden. Das Grading läuft über Ximilar, außer du wählst den Agenten im Tab Graden von Neue Sitzung.",
+    llmTitle: "LLM-Dienst",
+    llmText:
+      "OpenAI, Claude oder OpenRouter, mit deinem eigenen API-Schlüssel: Ein großes Modell liest jede Karte anhand ihrer Bilder und kann sie auch graden und zuschneiden. Der Dienst rechnet pro Token ab; keine Preise oder Kandidaten.",
+    llmUses: "Neue Sitzungen nutzen {service} mit {model}. <link>In LLM-Dienste ändern</link>",
   },
   scanner: {
     title: "Scanner",
@@ -129,7 +150,7 @@ const messages: Messages<typeof en> = {
       deleteHint: "Karten und Sitzungen, auch in Cards Cloud",
       market: "Marktplätze",
       marketHint:
-        "eBay-Entwürfe, Angebote veröffentlichen und entfernen; Whatnot- und Shopify-Exporte (sie laden Bilder hoch)",
+        "eBay-Angebote vorbereiten, veröffentlichen und entfernen; Whatnot- und Shopify-Exporte (sie laden Bilder hoch)",
       settings: "Einstellungen",
       settingsHint: "die Standards neuer Sitzungen (nie deine Tokens oder Schlüssel)",
       web: "Im Internet suchen",
@@ -143,7 +164,7 @@ const messages: Messages<typeof en> = {
     saveToStart: "Speichern, um ihn zu starten.",
     instructions: {
       label: "Deine Anweisungen",
-      hint: "Bekommt dein Agent mit jeder Karte, die er identifiziert, bepreist oder zuschneidet, in jeder Sitzung. Eine Sitzung kann eigene hinzufügen.",
+      hint: "Bekommt dein Agent mit jeder Karte, die er identifiziert, bepreist, gradet oder zuschneidet, in jeder Sitzung. Eine Sitzung kann eigene hinzufügen.",
       placeholder:
         "z. B. Nenne eine Parallele nur, wenn das Finish oder die Seriennummer der Karte sie zeigt, so wie die Checkliste des Sets sie nennt (Green Wave, Blue Refractor), nicht nach einer Farbe des Designs.",
     },
@@ -185,6 +206,68 @@ const messages: Messages<typeof en> = {
   },
   language: {
     text: "Die Sprache der Bildschirme von Cardloader. Exporte, Kartennamen und Meldungen von Ximilar bleiben, wie sie sind.",
+  },
+  appearance: {
+    title: "Darstellung",
+    text: "Hell oder dunkel, oder so, wie dein Computer eingestellt ist.",
+    system: "Wie der Computer",
+    light: "Hell",
+    dark: "Dunkel",
+  },
+  backup: {
+    title: "Alles sichern",
+    text: "Eine Datei mit allem, was Cardloader speichert: Sitzungen, Karten, Sammlungen, Boxen, Verkäufe, Einstellungen und die Bilder, die es von deinen Karten erstellt hat. Bewahre sie sicher auf oder stelle sie auf einem anderen Computer wieder her.",
+    originals: "Meine eigenen Bilder einschließen",
+    originalsHint:
+      "Die Dateien in deinen eigenen Ordnern, aus denen die Karten gelesen wurden. Ein anderer Computer braucht sie für Zuschnitte, Exporte und eBay-Bilder; die Vorschauen der Karten sind auch ohne sie da. Das Backup wird größer.",
+    save: "Backup speichern…",
+    starting: "Wird gestartet…",
+    files: "{done} von {total} Dateien",
+    saved: "Backup gespeichert ({size})",
+    show: "Im Ordner zeigen",
+    notIncluded:
+      "Nicht im Backup: das API-Token, die eBay-Anmeldung und andere Schlüssel (auf einem anderen Computer erneut eingeben), heruntergeladene lokale Modelle und Zuschnitte in deinen eigenen Ordnern.",
+    restore: {
+      title: "Backup wiederherstellen",
+      text: "Ersetzt alles in Cardloader auf diesem Computer durch den Inhalt eines Backups. Cardloader startet danach neu.",
+      choose: "Backup auswählen…",
+      confirmTitle: "Dieses Backup wiederherstellen?",
+      made: "Erstellt",
+      version: "Cardloader-Version",
+      sessions: "Sitzungen",
+      cards: "Karten",
+      pictures: "Dateien",
+      withOriginals: "{files} + {originals} eigene Bilder",
+      size: "Größe",
+      warning:
+        "Alle Sitzungen, Karten und Einstellungen auf diesem Computer werden ersetzt und lassen sich nicht zurückholen. Speichere vorher ein Backup, falls du sie noch brauchst. Das API-Token und andere Schlüssel auf diesem Computer bleiben.",
+      confirm: "Alles ersetzen und neu starten",
+      restarting: "Cardloader wird neu gestartet…",
+    },
+    clear: {
+      title: "Alle Daten löschen",
+      text: "Löscht alle Sitzungen und Karten aus Cardloader auf diesem Computer, samt den Bildern, die Cardloader davon gemacht hat, und die Unterhaltungen im Chat. Deine Einstellungen, das API-Token und andere Schlüssel bleiben.",
+      choose: "Alle Daten löschen…",
+      confirmTitle: "Alle Daten löschen?",
+      groups: "Sammlungen und Boxen",
+      chats: "Unterhaltungen",
+      onEbay: "Mit Angebot bei eBay",
+      alsoGroups: "Auch Sammlungen und Boxen löschen",
+      groupsKept: "Sie bleiben, ohne Karten.",
+      warning:
+        "Alle Sitzungen, Karten und Verkäufe auf diesem Computer werden gelöscht und lassen sich nicht zurückholen. Speichere vorher ein Backup, falls du sie noch brauchst. Deine eigenen Bildordner bleiben unberührt, und Kopien in Cards Cloud bleiben.",
+      running: "Laufende Sitzungen werden zuerst gestoppt.",
+      ebay: {
+        one: "{count} Karte hat ein Angebot bei eBay (unveröffentlicht, geplant oder laufend). Das Angebot bleibt bei eBay, aber Cardloader kann es nicht mehr ändern oder beenden. Um es zu beenden, entferne es zuerst auf der Seite „Marktplätze“ von eBay.",
+        other:
+          "{count} Karten haben ein Angebot bei eBay (unveröffentlicht, geplant oder laufend). Die Angebote bleiben bei eBay, aber Cardloader kann sie nicht mehr ändern oder beenden. Um sie zu beenden, entferne sie zuerst auf der Seite „Marktplätze“ von eBay.",
+      },
+      leaveListings: "Trotzdem löschen und die Angebote bei eBay lassen",
+      nothing: "Es gibt nichts zu löschen.",
+      confirm: "Alles löschen",
+      deleting: "Wird gelöscht…",
+      done: "Alle Daten wurden gelöscht.",
+    },
   },
   shortcuts: {
     text: "Drücke überall ?, um sie zu sehen. Unter macOS nutzen sie die Befehlstaste (⌘), unter Windows und Linux Strg.",
@@ -232,10 +315,17 @@ const messages: Messages<typeof en> = {
       sandbox: "Sandbox",
       sandboxHint: "Testangebote",
       appId: "App ID (Client ID)",
+      appIdInfo:
+        "Der öffentliche Name deines Keysets. Öffne auf developer.ebay.com Application Keys: Es ist die App ID (Client ID) des Keysets der hier gewählten Umgebung.",
       ruName: "RuName (Name der eBay Redirect URL)",
+      ruNameInfo:
+        "Der Name der Anmeldeeinstellungen deines Keysets; Cardloader braucht ihn, um dein Konto zu verbinden. Er ist keine Webadresse. Öffne auf developer.ebay.com Application Keys › User Tokens › Get a Token from eBay via Your Application und füge eine eBay Redirect URL hinzu: Dort steht der RuName.",
       certId: "Cert ID (Client Secret)",
+      certIdInfo:
+        "Das Geheimnis deines Keysets, wie ein Passwort: Gib es nicht weiter. Öffne auf developer.ebay.com Application Keys: Es ist die Cert ID (Client Secret) desselben Keysets.",
       certPlaceholder: "Cert ID einfügen",
       certNote: "Wird beim API-Token aufbewahrt; eine Änderung der Schlüssel trennt eBay.",
+      unsaved: "Die Schlüssel oben sind noch nicht gespeichert.",
       search:
         "Mit diesen Schlüsseln können du und KI-Agenten auch die aktiven eBay-Angebote einer Karte nach ihrer Preisspanne durchsuchen – dafür ist keine eBay-Anmeldung nötig.",
       searchSite: "Preise suchen auf",
@@ -259,7 +349,10 @@ const messages: Messages<typeof en> = {
     },
     listings: {
       title: "Angebote",
-      text: "Was neue Angebote verwenden. Karten werden auf eBay US (EBAY_US) angeboten, in US-Dollar, je ein Stück, zum Festpreis bis zum Verkauf.",
+      text: "Was neue Angebote verwenden. Karten werden auf der hier gewählten Website angeboten, in ihrer Währung, je ein Stück, zum Festpreis bis zum Verkauf.",
+      site: "Verkaufen auf",
+      siteHint:
+        "Angebote dort werden in ihrer Sprache geschrieben und in ihrer Währung ausgepreist. Versand-, Zahlungs- und Rückgaberichtlinien gehören zu einer Website: Wähle sie für eine andere neu.",
       loading: "Dein eBay-Konto wird geladen…",
       policiesOff:
         "Geschäftsrichtlinien sind für dieses Konto aus; Angebote brauchen sie. Schalte sie ein und erstelle dann im Seller Hub Versand-, Zahlungs- und Rückgaberichtlinien.",
@@ -275,6 +368,14 @@ const messages: Messages<typeof en> = {
       addLocation: "Standort hinzufügen",
       reload: "Richtlinien neu laden",
       reloadHint: "Richtlinien auf eBay geändert? Lade sie hier neu und klicke dann auf Speichern.",
+    },
+    description: {
+      title: "Angebotsbeschreibung",
+      text: "Was in der Beschreibung jedes eBay-Angebots steht. Bleibt das Feld leer, schreibt Cardloader sie: den Titel, was über die Karte bekannt ist, und dass die Bilder die verkaufte Karte zeigen. Schreib deine eigene, um Versand, Rücknahme oder eine Begrüßung zu ergänzen. Ein einzelnes Angebot kann in seinen Optionen auf der Seite „Marktplätze“ eine eigene bekommen.",
+      placeholder:
+        "Leer lassen für Cardloaders Beschreibung, oder zum Beispiel:\n\nVersand in Hülle und Toploader innerhalb eines Werktags.\n\n{details}",
+      changed:
+        "Nach dem Speichern behalten Angebote, die schon auf eBay sind, ihre Beschreibung, bis du sie auf der Seite „Marktplätze“ aktualisierst; dort erscheinen sie als geändert.",
     },
     hosting: {
       title: "Bild-Hosting",

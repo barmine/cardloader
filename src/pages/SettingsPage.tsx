@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { openFile, openLink } from "../lib/open";
+import { openFile, openLink, ximilarApp, ximilarSignUp } from "../lib/open";
 import clsx from "clsx";
 import {
   Bot,
@@ -9,9 +9,12 @@ import {
   Cpu,
   Download,
   FolderOpen,
+  DatabaseBackup,
   Info,
   KeyRound,
   Keyboard,
+  Monitor,
+  Moon,
   Languages,
   LogIn,
   LogOut,
@@ -20,7 +23,10 @@ import {
   RefreshCw,
   ScanLine,
   SlidersHorizontal,
+  Sparkles,
   Store,
+  Sun,
+  SunMoon,
   Wand2,
   XCircle,
   type LucideIcon,
@@ -28,8 +34,12 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { create } from "zustand";
+import Backup from "../components/Backup";
 import { ebayReady } from "../components/Ebay";
+import { DescriptionField } from "../components/ListingDescription";
+import { LlmModelInput, useLlmServiceOptions } from "../components/LlmFields";
 import { DevicePicker, ModelPicker, RemoteServerFields, useModels } from "../components/LocalModels";
+import { InfoTip } from "../components/Tip";
 import { ErrorNote } from "../components/Modal";
 import { toast } from "../components/Toast";
 import {
@@ -60,14 +70,27 @@ import {
   type DeviceInfo,
   type EbaySettings,
   type EbaySetup,
+  type LlmService,
+  type LlmSettings,
   type McpSettings,
   type McpStatus,
   type ScannerSupport,
   type Settings,
   type SettingsView,
 } from "../lib/api";
-import { bytes, dateTime, gradingLabels, idModeLabels, sourceLabels } from "../lib/format";
+import {
+  bytes,
+  dateTime,
+  gradingLabels,
+  idModeLabels,
+  LLM_NAMES,
+  LLM_SERVICES,
+  llmModelOf,
+  sourceLabels,
+} from "../lib/format";
+import { forgetLlmModels, loadLlmModels, useLlmModels } from "../lib/llm";
 import { rebaseSettings } from "../lib/settings";
+import { applyTheme, themeOf, type Theme } from "../lib/theme";
 import { useUpdate } from "../lib/update";
 
 const DEFAULT_API = "https://api.ximilar.com";
@@ -79,12 +102,23 @@ let reopenTab: Tab | null = null;
 export const useUnsavedSettings = create<{
   saved: Settings | null;
   draft: Settings | null;
+  /** An eBay Cert ID typed but not saved: a secret with a command of its own, saved with the rest. */
+  ebayCert: string;
+  /** API keys of LLM services typed but not saved, kept the same way. */
+  llmKeys: Partial<Record<LlmService, string>>;
   setDraft: (d: Settings | ((d: Settings | null) => Settings | null)) => void;
 }>((set) => ({
   saved: null,
   draft: null,
+  ebayCert: "",
+  llmKeys: {},
   setDraft: (d) => set((s) => ({ draft: typeof d === "function" ? d(s.draft) : d })),
 }));
+
+/** Whether a secret is typed that Save has still to store. */
+export function hasTypedKeys(s: { ebayCert: string; llmKeys: Partial<Record<LlmService, string>> }): boolean {
+  return !!s.ebayCert || Object.values(s.llmKeys).some((key) => !!key?.trim());
+}
 
 export function isUnsaved(saved: Settings | null, draft: Settings | null): boolean {
   return !!saved && !!draft && JSON.stringify(strip(saved)) !== JSON.stringify(strip(draft));
@@ -105,6 +139,10 @@ export default function SettingsPage() {
   const [view, setViewState] = useState<SettingsView | null>(null);
   const draft = useUnsavedSettings((s) => s.draft);
   const setDraft = useUnsavedSettings((s) => s.setDraft);
+  const ebayCert = useUnsavedSettings((s) => s.ebayCert);
+  const setEbayCert = (ebayCert: string) => useUnsavedSettings.setState({ ebayCert });
+  const llmKeys = useUnsavedSettings((s) => s.llmKeys);
+  const setLlmKeys = (llmKeys: Partial<Record<LlmService, string>>) => useUnsavedSettings.setState({ llmKeys });
   const setView = (v: SettingsView) => {
     setViewState(v);
     useUnsavedSettings.setState({ saved: strip(v) });
@@ -175,7 +213,7 @@ export default function SettingsPage() {
   }, []);
 
   if (!view || !draft) return null;
-  const dirty = isUnsaved(view, draft);
+  const dirty = isUnsaved(view, draft) || hasTypedKeys({ ebayCert, llmKeys });
   const invalid = problems(draft);
   const valid = Object.keys(invalid).length === 0;
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -198,6 +236,18 @@ export default function SettingsPage() {
   const save = async () => {
     setError(null);
     try {
+      // The Cert ID goes first, so the keys saved below are complete (and a failure here saves nothing).
+      if (ebayCert) {
+        setView(await api.setEbayCert(ebayCert));
+        setEbayCert("");
+      }
+      const typedKeys = LLM_SERVICES.filter((service) => llmKeys[service]?.trim());
+      for (const service of typedKeys) {
+        setView(await api.setLlmKey(service, llmKeys[service]!.trim()));
+        setLlmKeys({ ...useUnsavedSettings.getState().llmKeys, [service]: undefined });
+        // Shows at once whether the key works, and gives the model field its suggestions.
+        void loadLlmModels(service);
+      }
       // Only what was changed here: settings saved elsewhere while the page was open stay.
       const stored = await api.getSettings();
       const next = withUsername(rebaseSettings(strip(view), draft, strip(stored)), stored);
@@ -205,6 +255,7 @@ export default function SettingsPage() {
       setView(v);
       setDraft(strip(v));
       setSaved(true);
+      applyTheme(v.theme);
       // Saving starts or stops the agents' server.
       api.mcpStatus().then(setMcp);
       if (languageOf(v.language) !== useI18n.getState().language) {
@@ -255,13 +306,21 @@ export default function SettingsPage() {
       <header className="flex items-center gap-4 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
         <h1 className="text-lg font-semibold">{t("settings.title")}</h1>
         <div className="flex-1" />
-        {saved && !dirty && <span className="text-sm text-emerald-600">{t("common.saved")}</span>}
+        {saved && !dirty && <span className="text-sm text-emerald-700 dark:text-emerald-400">{t("common.saved")}</span>}
         {dirty && (
           <span className="flex items-center gap-1.5 text-sm font-medium text-amber-700 dark:text-amber-400">
             <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" /> {t("settings.unsavedChanges")}
           </span>
         )}
-        <button className="btn" disabled={!dirty} onClick={() => setDraft(strip(view))}>
+        <button
+          className="btn"
+          disabled={!dirty}
+          onClick={() => {
+            setDraft(strip(view));
+            setEbayCert("");
+            setLlmKeys({});
+          }}
+        >
           {t("settings.discard")}
         </button>
         {/* Gray until something changes, then the accent with a ring, so a pending save stands out. */}
@@ -285,7 +344,7 @@ export default function SettingsPage() {
               className={clsx(
                 "flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm",
                 tab === key
-                  ? "bg-accent/10 font-medium text-accent"
+                  ? "bg-accent/10 font-medium text-accent dark:text-blue-400"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
               )}
               aria-current={tab === key ? "page" : undefined}
@@ -295,6 +354,9 @@ export default function SettingsPage() {
               <span className="flex-1">{label}</span>
               {key === "ximilar" && view.tokenSet && (
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-label={t("settings.tokenSaved")} />
+              )}
+              {key === "llm" && view.llmKeys.length > 0 && (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-label={t("settings.llm.keySaved")} />
               )}
               {key === "ebay" && view.ebayConnected && ebayReady(view.ebay) && (
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-label={t("settings.ebayConnected")} />
@@ -322,7 +384,18 @@ export default function SettingsPage() {
                   done={view.tokenSet}
                   text={rich(t("settings.ximilar.text"), {
                     link: (s) => (
-                      <button className="text-accent underline" onClick={() => openLink("https://app.ximilar.com")}>
+                      <button
+                        className="text-accent dark:text-blue-400 underline"
+                        onClick={() => openLink(ximilarApp("settings"))}
+                      >
+                        {s}
+                      </button>
+                    ),
+                    signup: (s) => (
+                      <button
+                        className="text-accent dark:text-blue-400 underline"
+                        onClick={() => openLink(ximilarSignUp("settings-trial"))}
+                      >
                         {s}
                       </button>
                     ),
@@ -351,7 +424,7 @@ export default function SettingsPage() {
                         </button>
                       )}
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-faint">
                       {view.tokenSet
                         ? view.tokenStorage === "keychain"
                           ? t("settings.ximilar.storedKeychain")
@@ -406,7 +479,7 @@ export default function SettingsPage() {
                         {t("settings.ximilar.baseUrl")}
                         {draft.apiBaseUrl.trim() !== DEFAULT_API && (
                           <button
-                            className="text-xs font-normal text-accent"
+                            className="text-xs font-normal text-accent dark:text-blue-400"
                             onClick={() => set("apiBaseUrl", DEFAULT_API)}
                           >
                             {t("settings.ximilar.reset")}
@@ -418,7 +491,9 @@ export default function SettingsPage() {
                         value={draft.apiBaseUrl}
                         onChange={(e) => set("apiBaseUrl", e.target.value)}
                       />
-                      {invalid.apiBaseUrl && <p className="mt-1 text-xs text-red-600">{invalid.apiBaseUrl}</p>}
+                      {invalid.apiBaseUrl && (
+                        <p className="mt-1 text-xs text-red-600 dark:text-red-400">{invalid.apiBaseUrl}</p>
+                      )}
                     </div>
                   </div>
                 </Section>
@@ -449,10 +524,25 @@ export default function SettingsPage() {
                 )}
               </Section>
             )}
+            {tab === "llm" && (
+              <LlmTab
+                view={view}
+                draft={draft.llm}
+                onChange={(patch) => set("llm", { ...draft.llm, ...patch })}
+                keys={llmKeys}
+                setKeys={(keys) => {
+                  setSaved(false);
+                  setLlmKeys(keys);
+                }}
+                applyView={applyView}
+                setError={setError}
+                onSave={dirty && valid ? save : undefined}
+              />
+            )}
             {tab === "sessions" && (
               <>
                 <Section title={t("settings.sessions.identification")} text={t("settings.sessions.identificationText")}>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-3">
                     <EngineOption
                       active={draft.engine === "ximilar"}
                       onClick={() => set("engine", "ximilar")}
@@ -469,6 +559,13 @@ export default function SettingsPage() {
                       text={t("settings.sessions.localText")}
                     />
                     <EngineOption
+                      active={draft.engine === "llm"}
+                      onClick={() => set("engine", "llm")}
+                      icon={<Sparkles className="h-5 w-5" />}
+                      title={t("settings.sessions.llmTitle")}
+                      text={t("settings.sessions.llmText")}
+                    />
+                    <EngineOption
                       active={draft.engine === "agent"}
                       onClick={() => set("engine", "agent")}
                       icon={<Bot className="h-5 w-5" />}
@@ -476,15 +573,38 @@ export default function SettingsPage() {
                       text={t("settings.sessions.agentText")}
                     />
                   </div>
+                  {draft.engine === "llm" && (
+                    <p className="text-sm text-faint">
+                      {rich(
+                        t("settings.sessions.llmUses", {
+                          service: LLM_NAMES[draft.llm.service],
+                          model: llmModelOf(draft.llm, draft.llm.service),
+                        }),
+                        {
+                          link: (s) => (
+                            <button
+                              className="text-accent dark:text-blue-400 hover:underline"
+                              onClick={() => setTab("llm")}
+                            >
+                              {s}
+                            </button>
+                          ),
+                        },
+                      )}
+                    </p>
+                  )}
                   {draft.engine === "local" && (
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-faint">
                       {rich(
                         t("settings.sessions.localUses", {
                           model: models?.find((m) => m.id === draft.localModel)?.name ?? draft.localModel,
                         }),
                         {
                           link: (s) => (
-                            <button className="text-accent hover:underline" onClick={() => setTab("models")}>
+                            <button
+                              className="text-accent dark:text-blue-400 hover:underline"
+                              onClick={() => setTab("models")}
+                            >
                               {s}
                             </button>
                           ),
@@ -594,7 +714,16 @@ export default function SettingsPage() {
             )}
             {tab === "ebay" && (
               <>
-                <EbayTab view={view} draft={draft} setEbay={setEbay} applyView={applyView} setError={setError} />
+                <EbayTab
+                  view={view}
+                  draft={draft}
+                  setEbay={setEbay}
+                  applyView={applyView}
+                  setError={setError}
+                  cert={ebayCert}
+                  setCert={setEbayCert}
+                  onSave={dirty && valid ? save : undefined}
+                />
                 <Section
                   id="titles"
                   title={t("titles.section.title")}
@@ -661,7 +790,7 @@ export default function SettingsPage() {
                       {t("settings.scanner.pageHeight")}
                       {(draft.scan.pageWidthMm !== 66 || draft.scan.pageHeightMm !== 92) && (
                         <button
-                          className="text-xs font-normal text-accent"
+                          className="text-xs font-normal text-accent dark:text-blue-400"
                           onClick={() => set("scan", { ...draft.scan, pageWidthMm: 66, pageHeightMm: 92 })}
                         >
                           {t("settings.scanner.resetPage")}
@@ -674,7 +803,7 @@ export default function SettingsPage() {
                       value={draft.scan.pageHeightMm}
                       onChange={(e) => setScan("pageHeightMm", Number(e.target.value))}
                     />
-                    {invalid.page && <p className="mt-1 text-xs text-red-600">{invalid.page}</p>}
+                    {invalid.page && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{invalid.page}</p>}
                   </div>
                   <Field
                     label={t("settings.scanner.multifeed")}
@@ -704,7 +833,7 @@ export default function SettingsPage() {
                     />
                   )}
                 </div>
-                <p className="text-xs text-slate-500">{t("settings.scanner.note")}</p>
+                <p className="text-xs text-faint">{t("settings.scanner.note")}</p>
               </Section>
             )}
             {tab === "agents" && (
@@ -737,11 +866,26 @@ export default function SettingsPage() {
                 />
               </Section>
             )}
+            {tab === "appearance" && (
+              <Section title={t("settings.appearance.title")} text={t("settings.appearance.text")}>
+                <Select<Theme>
+                  value={themeOf(draft.theme)}
+                  onChange={(v) => set("theme", v)}
+                  aria-label={t("settings.appearance.title")}
+                  options={[
+                    { value: "", label: t("settings.appearance.system"), icon: Monitor },
+                    { value: "light", label: t("settings.appearance.light"), icon: Sun },
+                    { value: "dark", label: t("settings.appearance.dark"), icon: Moon },
+                  ]}
+                />
+              </Section>
+            )}
             {tab === "shortcuts" && (
               <Section title={t("settings.tabs.shortcuts")} text={t("settings.shortcuts.text")}>
                 <ShortcutsList />
               </Section>
             )}
+            {tab === "backup" && <Backup />}
             {tab === "about" && <About />}
           </div>
         </div>
@@ -817,7 +961,7 @@ function AgentsTab({
                 disabled={!draft.enabled}
                 onChange={(v) => set({ [p.key]: v })}
               />
-              <p className="ml-6 text-xs text-slate-500">{p.hint}</p>
+              <p className="ml-6 text-xs text-faint">{p.hint}</p>
             </div>
           ))}
         </div>
@@ -834,7 +978,7 @@ function AgentsTab({
             placeholder={t("settings.agents.instructions.placeholder")}
             onChange={(e) => set({ instructions: e.target.value })}
           />
-          <p className="mt-1 text-xs text-slate-500">{t("settings.agents.instructions.hint")}</p>
+          <p className="mt-1 text-xs text-faint">{t("settings.agents.instructions.hint")}</p>
         </div>
         <div className="flex items-end gap-3">
           <div>
@@ -847,7 +991,7 @@ function AgentsTab({
               onChange={(e) => set({ port: Number(e.target.value) })}
             />
           </div>
-          <p className="pb-2 text-xs text-slate-500">{portProblem ?? t("settings.agents.portHint")}</p>
+          <p className="pb-2 text-xs text-faint">{portProblem ?? t("settings.agents.portHint")}</p>
         </div>
         {status?.error ? (
           <Status ok={false} text={status.error} />
@@ -861,7 +1005,7 @@ function AgentsTab({
             }
           />
         ) : (
-          draft.enabled && <p className="text-sm text-slate-500">{t("settings.agents.saveToStart")}</p>
+          draft.enabled && <p className="text-sm text-faint">{t("settings.agents.saveToStart")}</p>
         )}
       </Section>
       {status?.running && (
@@ -877,7 +1021,7 @@ function AgentsTab({
                   "rounded px-3 py-1 text-sm font-medium",
                   app === key
                     ? "bg-white shadow-xs dark:bg-slate-800"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
+                    : "text-slate-600 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200",
                 )}
               >
                 {label}
@@ -936,7 +1080,7 @@ function AgentsTab({
               </div>
             )}
           </div>
-          <p className="text-xs text-slate-500">{t("settings.agents.connect.tryAsking")}</p>
+          <p className="text-xs text-faint">{t("settings.agents.connect.tryAsking")}</p>
         </Section>
       )}
     </>
@@ -986,7 +1130,7 @@ function ClaudeDesktopSetup({ snippet }: { snippet: string }) {
   return (
     <>
       {state && !state.installed && (
-        <p className="text-sm text-slate-500">{t("settings.agents.connect.claudeDesktopMissing")}</p>
+        <p className="text-sm text-faint">{t("settings.agents.connect.claudeDesktopMissing")}</p>
       )}
       {state?.installed && (
         <div className="space-y-2">
@@ -1035,10 +1179,19 @@ function Snippet({ label, hint, text }: { label: string; hint?: string; text: st
   return (
     <div>
       <div className="label">{label}</div>
-      {hint && <p className="mb-1 text-xs break-words text-slate-500">{hint}</p>}
+      {hint && <p className="mb-1 text-xs break-words text-faint">{hint}</p>}
       <div className="flex items-start gap-2">
-        <pre className="selectable min-w-0 flex-1 overflow-x-auto rounded-md bg-slate-100 px-3 py-2 font-mono text-xs dark:bg-slate-900">
-          {text}
+        {/* Dark, to stand apart from the window in both looks. Long lines wrap on screen only, the rest of a line two
+            characters further in than its start; what is copied (button or selection) stays as written. */}
+        <pre className="selectable min-w-0 flex-1 rounded-md bg-slate-950 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-slate-100 wrap-anywhere dark:bg-black dark:ring-1 dark:ring-slate-800">
+          {text.split("\n").map((line, i) => {
+            const hang = line.length - line.trimStart().length + 2;
+            return (
+              <span key={i} className="block" style={{ paddingLeft: `${hang}ch`, textIndent: `-${hang}ch` }}>
+                {line || <br />}
+              </span>
+            );
+          })}
         </pre>
         <button
           className="btn px-2 py-1 text-xs"
@@ -1074,7 +1227,7 @@ function DriverSettings({ device, disabled }: { device: string | null; disabled:
         <button className="btn" onClick={configure} disabled={disabled || !device || state === "open"}>
           <SlidersHorizontal className="h-4 w-4" /> {t("settings.scanner.driver.button")}
         </button>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-faint">
           {state === "open"
             ? t("settings.scanner.driver.open")
             : state === "saved"
@@ -1104,7 +1257,7 @@ function About() {
       text={rich(t("settings.about.text"), {
         link: (s) => (
           <button
-            className="text-accent underline"
+            className="text-accent dark:text-blue-400 underline"
             onClick={() => openLink("https://github.com/Ximilar-com/cardloader/releases")}
           >
             {s}
@@ -1114,7 +1267,7 @@ function About() {
     >
       {info && (
         <dl className="grid grid-cols-[120px_1fr] items-center gap-x-4 gap-y-2 text-sm">
-          <dt className="text-slate-500">{t("settings.about.version")}</dt>
+          <dt className="text-faint">{t("settings.about.version")}</dt>
           <dd className="flex items-center gap-3">
             {info.version}
             <button
@@ -1126,12 +1279,12 @@ function About() {
               {t("settings.about.checkUpdates")}
             </button>
             {status === "current" && (
-              <span className="flex items-center gap-1 text-xs text-slate-500">
+              <span className="flex items-center gap-1 text-xs text-faint">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> {t("settings.about.upToDate")}
               </span>
             )}
           </dd>
-          <dt className="text-slate-500">{t("settings.about.dataFolder")}</dt>
+          <dt className="text-faint">{t("settings.about.dataFolder")}</dt>
           <dd className="flex min-w-0 items-center gap-2">
             <span className="selectable truncate font-mono text-xs" title={info.dataDir}>
               {info.dataDir}
@@ -1140,7 +1293,7 @@ function About() {
               <FolderOpen className="h-3.5 w-3.5" /> {t("common.open")}
             </button>
           </dd>
-          <dt className="text-slate-500">{t("settings.about.spaceUsed")}</dt>
+          <dt className="text-faint">{t("settings.about.spaceUsed")}</dt>
           <dd>{t("settings.about.space", { size: bytes(info.dataBytes) })}</dd>
         </dl>
       )}
@@ -1164,7 +1317,7 @@ function UpdateNotice() {
           {rich(t("settings.about.available", { version: info.version }), {
             link: (s) => (
               <button
-                className="text-accent underline"
+                className="text-accent dark:text-blue-400 underline"
                 onClick={() => openLink(`https://github.com/Ximilar-com/cardloader/releases/tag/v${info.version}`)}
               >
                 {s}
@@ -1184,7 +1337,7 @@ function UpdateNotice() {
               style={{ width: `${pct}%` }}
             />
           </div>
-          <p className="text-xs text-slate-500 tabular-nums">
+          <p className="text-xs text-faint tabular-nums">
             {!progress
               ? t("settings.about.starting")
               : progress.total && progress.downloaded >= progress.total
@@ -1193,7 +1346,7 @@ function UpdateNotice() {
           </p>
         </div>
       ) : (
-        <p className="text-xs text-slate-500">{t("settings.about.installNote")}</p>
+        <p className="text-xs text-faint">{t("settings.about.installNote")}</p>
       )}
     </div>
   );
@@ -1209,25 +1362,40 @@ const CLAUDE_DESKTOP_CONFIG = IS_MAC
     ? "%APPDATA%\\Claude\\claude_desktop_config.json"
     : "~/.config/Claude/claude_desktop_config.json";
 
-type Tab = "ximilar" | "models" | "sessions" | "ebay" | "scanner" | "agents" | "language" | "shortcuts" | "about";
+type Tab =
+  | "ximilar"
+  | "models"
+  | "llm"
+  | "sessions"
+  | "ebay"
+  | "scanner"
+  | "agents"
+  | "language"
+  | "appearance"
+  | "shortcuts"
+  | "backup"
+  | "about";
 
 function tabs(): { key: Tab; label: string; icon: LucideIcon }[] {
   return [
     { key: "ximilar", label: t("settings.tabs.ximilar"), icon: KeyRound },
     { key: "models", label: t("settings.tabs.models"), icon: Cpu },
+    { key: "llm", label: t("settings.tabs.llm"), icon: Sparkles },
     { key: "sessions", label: t("settings.tabs.sessions"), icon: SlidersHorizontal },
     { key: "ebay", label: t("settings.tabs.ebay"), icon: Store },
     { key: "scanner", label: t("settings.tabs.scanner"), icon: ScanLine },
     { key: "agents", label: t("settings.tabs.agents"), icon: Bot },
     { key: "language", label: t("common.language"), icon: Languages },
+    { key: "appearance", label: t("settings.appearance.title"), icon: SunMoon },
     { key: "shortcuts", label: t("settings.tabs.shortcuts"), icon: Keyboard },
+    { key: "backup", label: t("settings.tabs.backup"), icon: DatabaseBackup },
     { key: "about", label: t("settings.tabs.about"), icon: Info },
   ];
 }
 
 function strip(s: Settings | SettingsView): Settings {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { tokenSet, tokenStorage, ebayCertSet, ebayConnected, imgbbKeySet, ...rest } = s as SettingsView;
+  const { tokenSet, tokenStorage, ebayCertSet, ebayConnected, imgbbKeySet, llmKeys, ...rest } = s as SettingsView;
   return rest;
 }
 
@@ -1236,21 +1404,190 @@ function withUsername(draft: Settings, stored: Settings): Settings {
   return { ...draft, ebay: { ...draft.ebay, username: stored.ebay.username } };
 }
 
+/** Where each service's API keys are made. */
+const LLM_KEY_PAGES: Record<LlmService, string> = {
+  openai: "https://platform.openai.com/api-keys",
+  claude: "https://platform.claude.com/settings/keys",
+  openrouter: "https://openrouter.ai/settings/keys",
+};
+
+/** The LLM services: the one new sessions start with, and each one's key and default model. */
+function LlmTab({
+  view,
+  draft,
+  onChange,
+  keys,
+  setKeys,
+  applyView,
+  setError,
+  onSave,
+}: {
+  view: SettingsView;
+  draft: LlmSettings;
+  onChange: (patch: Partial<LlmSettings>) => void;
+  /** Keys typed but not saved. */
+  keys: Partial<Record<LlmService, string>>;
+  setKeys: (keys: Partial<Record<LlmService, string>>) => void;
+  applyView: (v: SettingsView) => void;
+  setError: (e: string | null) => void;
+  /** The page's Save, when there is something to save. */
+  onSave?: () => void;
+}) {
+  const t = useT();
+  const found = useLlmModels();
+  const options = useLlmServiceOptions(view.llmKeys);
+  const remove = async (service: LlmService) => {
+    setError(null);
+    try {
+      applyView(await api.setLlmKey(service, ""));
+      setKeys({ ...keys, [service]: undefined });
+      forgetLlmModels(service);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return (
+    <>
+      <Section
+        title={t("settings.llm.title")}
+        done={view.llmKeys.length > 0}
+        text={rich(t("settings.llm.text"), { b: (s) => <b>{s}</b> })}
+      >
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="label">{t("settings.llm.service")}</label>
+            <Select
+              value={draft.service}
+              onChange={(service) => onChange({ service })}
+              options={options}
+              aria-label={t("settings.llm.service")}
+            />
+          </div>
+        </div>
+      </Section>
+      {LLM_SERVICES.map((service) => {
+        const saved = view.llmKeys.includes(service);
+        const check = found[service];
+        const model = `${service}Model` as const;
+        return (
+          <Section
+            key={service}
+            title={LLM_NAMES[service]}
+            done={saved}
+            text={service === "openrouter" ? t("settings.llm.openrouterHint") : undefined}
+          >
+            <div>
+              <div className="flex items-baseline justify-between">
+                <label className="label" htmlFor={`llm-key-${service}`}>
+                  {t("settings.llm.key")}
+                </label>
+                <button
+                  className="text-xs text-accent hover:underline dark:text-blue-400"
+                  onClick={() => openLink(LLM_KEY_PAGES[service])}
+                >
+                  {t("settings.llm.getKey")}
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  id={`llm-key-${service}`}
+                  type="password"
+                  autoComplete="off"
+                  className="input font-mono"
+                  placeholder={
+                    saved
+                      ? t("settings.savedPlaceholder")
+                      : t("settings.llm.keyPlaceholder", { service: LLM_NAMES[service] })
+                  }
+                  value={keys[service] ?? ""}
+                  onChange={(e) => setKeys({ ...keys, [service]: e.target.value })}
+                  onKeyDown={(e) => e.key === "Enter" && onSave?.()}
+                />
+                {saved && (
+                  <button className="btn shrink-0" onClick={() => void remove(service)}>
+                    {t("common.remove")}
+                  </button>
+                )}
+              </div>
+              {saved && (
+                <p className="mt-1 text-xs text-faint">
+                  {view.tokenStorage === "keychain"
+                    ? t("settings.ximilar.storedKeychain")
+                    : view.tokenStorage === "dev"
+                      ? t("settings.ximilar.storedDev")
+                      : t("settings.ximilar.storedFile")}
+                </p>
+              )}
+            </div>
+            {/* As for the eBay keys: the page's Save is far from here. */}
+            {keys[service]?.trim() && (
+              <div className="flex items-center gap-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                <span className="flex-1">{t("settings.llm.unsaved")}</span>
+                <button className="btn btn-primary shrink-0" disabled={!onSave} onClick={onSave}>
+                  {t("common.save")}
+                </button>
+              </div>
+            )}
+            <div>
+              <label className="label" htmlFor={`llm-model-${service}`}>
+                {t("settings.llm.model")}
+              </label>
+              <LlmModelInput
+                id={`llm-model-${service}`}
+                service={service}
+                keyed={saved}
+                value={draft[model]}
+                onChange={(id) => onChange({ [model]: id })}
+              />
+              <p className="mt-1 text-xs text-faint">{t("settings.llm.modelHint")}</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                className="btn"
+                disabled={!saved || check?.loading}
+                onClick={() => {
+                  forgetLlmModels(service);
+                  void loadLlmModels(service);
+                }}
+              >
+                <RefreshCw className={clsx("h-4 w-4", check?.loading && "animate-spin")} /> {t("settings.llm.test")}
+              </button>
+              {saved && (check?.models || check?.error) && (
+                <Status
+                  ok={!check.error}
+                  text={check.error ?? t("settings.llm.works", { count: check.models?.length ?? 0 })}
+                />
+              )}
+            </div>
+          </Section>
+        );
+      })}
+    </>
+  );
+}
+
 function EbayTab({
   view,
   draft,
   setEbay,
   applyView,
   setError,
+  cert,
+  setCert,
+  onSave,
 }: {
   view: SettingsView;
   draft: Settings;
   setEbay: (patch: Partial<EbaySettings>) => void;
   applyView: (v: SettingsView) => void;
   setError: (e: string | null) => void;
+  /** The Cert ID typed and not saved yet: the page's Save stores it with the other keys. */
+  cert: string;
+  setCert: (cert: string) => void;
+  /** The page's Save, while there is something it can save. */
+  onSave?: () => void;
 }) {
   const t = useT();
-  const [cert, setCert] = useState("");
   const [imgbbKey, setImgbbKey] = useState("");
   const [connecting, setConnecting] = useState(false);
   /** The pasted consent address; null while the paste field is hidden. */
@@ -1261,29 +1598,31 @@ function EbayTab({
   const [busy, setBusy] = useState(false);
   const saved = view.ebay;
   const ebay = draft.ebay;
-  const keysChanged = ebay.appId !== saved.appId || ebay.ruName !== saved.ruName || ebay.sandbox !== saved.sandbox;
+  const keysChanged =
+    ebay.appId !== saved.appId || ebay.ruName !== saved.ruName || ebay.sandbox !== saved.sandbox || !!cert;
   const keysReady = !!(saved.appId && saved.ruName && view.ebayCertSet) && !keysChanged;
-  // The setup belongs to one account (and reload): an older answer isn't shown.
-  const account = `${saved.username ?? ""}/${saved.sandbox}/${reloads}`;
+  const sellOn = ebay.marketplace || "EBAY_US";
+  // The setup belongs to one account, site (policies are a site's) and reload: an older answer isn't shown.
+  const account = `${saved.username ?? ""}/${saved.sandbox}/${sellOn}/${reloads}`;
 
   useEffect(() => {
     if (!view.ebayConnected) return;
     let alive = true;
     api
-      .ebaySetup()
+      .ebaySetup(sellOn)
       .then((s) => alive && setSetup({ for: account, setup: s, error: null }))
       .catch((e) => alive && setSetup({ for: account, setup: null, error: errorText(e) }));
     return () => {
       alive = false;
     };
-  }, [view.ebayConnected, account]);
+  }, [view.ebayConnected, account, sellOn]);
 
   const current = view.ebayConnected && setup?.for === account ? setup : null;
 
-  const saveCert = async (value: string) => {
+  const removeCert = async () => {
     setError(null);
     try {
-      applyView(await api.setEbayCert(value));
+      applyView(await api.setEbayCert(""));
       setCert("");
     } catch (e) {
       setError(errorText(e));
@@ -1328,7 +1667,7 @@ function EbayTab({
 
   const addLocation = (p: { postalCode: string; country: string }) =>
     act(async () => {
-      const s = await api.ebayCreateLocation(p.postalCode, p.country);
+      const s = await api.ebayCreateLocation(p.postalCode, p.country, sellOn);
       const v = await api.getSettings();
       applyView(v);
       setEbay({ locationKey: v.ebay.locationKey });
@@ -1349,14 +1688,17 @@ function EbayTab({
         done={keysReady}
         text={rich(t("settings.ebay.keys.text"), {
           link: (s) => (
-            <button className="text-accent underline" onClick={() => openLink("https://developer.ebay.com/my/keys")}>
+            <button
+              className="text-accent dark:text-blue-400 underline"
+              onClick={() => openLink("https://developer.ebay.com/my/keys")}
+            >
               {s}
             </button>
           ),
           b: (s) => <b>{s}</b>,
         })}
       >
-        <p className="-mt-1 text-xs text-slate-500">{t("settings.ebay.keys.search")}</p>
+        <p className="-mt-1 text-xs text-faint">{t("settings.ebay.keys.search")}</p>
         <div className="grid grid-cols-2 gap-4">
           <Field
             label={t("settings.ebay.keys.searchSite")}
@@ -1364,7 +1706,7 @@ function EbayTab({
             options={ebaySiteOptions()}
             onChange={(v) => setEbay({ searchMarketplace: v })}
           />
-          <p className="self-end pb-2 text-xs text-slate-500">{t("settings.ebay.keys.searchSiteHint")}</p>
+          <p className="self-end pb-2 text-xs text-faint">{t("settings.ebay.keys.searchSiteHint")}</p>
           <Field
             label={t("settings.ebay.keys.environment")}
             value={ebay.sandbox ? "sandbox" : "production"}
@@ -1379,48 +1721,67 @@ function EbayTab({
             onChange={(v) => setEbay({ sandbox: v === "sandbox" })}
           />
           <div>
-            <label className="label">{t("settings.ebay.keys.appId")}</label>
+            <div className="label flex items-center gap-1.5">
+              {t("settings.ebay.keys.appId")}
+              <InfoTip>{t("settings.ebay.keys.appIdInfo")}</InfoTip>
+            </div>
             <input
               className="input font-mono"
+              aria-label={t("settings.ebay.keys.appId")}
               value={ebay.appId}
               onChange={(e) => setEbay({ appId: e.target.value })}
               spellCheck={false}
             />
           </div>
           <div className="col-span-2">
-            <label className="label">{t("settings.ebay.keys.ruName")}</label>
+            <div className="label flex items-center gap-1.5">
+              {t("settings.ebay.keys.ruName")}
+              <InfoTip>{t("settings.ebay.keys.ruNameInfo")}</InfoTip>
+            </div>
             <input
               className="input font-mono"
+              aria-label={t("settings.ebay.keys.ruName")}
               value={ebay.ruName}
               onChange={(e) => setEbay({ ruName: e.target.value })}
               spellCheck={false}
             />
           </div>
           <div className="col-span-2">
-            <label className="label">{t("settings.ebay.keys.certId")}</label>
+            <div className="label flex items-center gap-1.5">
+              {t("settings.ebay.keys.certId")}
+              <InfoTip>{t("settings.ebay.keys.certIdInfo")}</InfoTip>
+            </div>
             <div className="flex gap-2">
               <input
                 type="password"
                 className="input font-mono"
+                aria-label={t("settings.ebay.keys.certId")}
                 placeholder={
                   view.ebayCertSet ? t("settings.savedPlaceholder") : t("settings.ebay.keys.certPlaceholder")
                 }
                 value={cert}
                 onChange={(e) => setCert(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && cert && saveCert(cert)}
+                onKeyDown={(e) => e.key === "Enter" && onSave?.()}
               />
-              <button className="btn btn-primary" disabled={!cert} onClick={() => saveCert(cert)}>
-                <KeyRound className="h-4 w-4" /> {t("common.save")}
-              </button>
               {view.ebayCertSet && (
-                <button className="btn" onClick={() => saveCert("")}>
+                <button className="btn shrink-0" onClick={removeCert}>
                   {t("common.remove")}
                 </button>
               )}
             </div>
-            <p className="mt-1 text-xs text-slate-500">{t("settings.ebay.keys.certNote")}</p>
+            <p className="mt-1 text-xs text-faint">{t("settings.ebay.keys.certNote")}</p>
           </div>
         </div>
+        {/* The page's Save is far from here (its own author looked for it under these fields), so the keys get
+            one of their own: the same Save, which stores the Cert ID too. */}
+        {keysChanged && (
+          <div className="flex items-center gap-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+            <span className="flex-1">{t("settings.ebay.keys.unsaved")}</span>
+            <button className="btn btn-primary shrink-0" disabled={!onSave} onClick={onSave}>
+              {t("common.save")}
+            </button>
+          </div>
+        )}
       </Section>
 
       <Section
@@ -1456,7 +1817,7 @@ function EbayTab({
                 <LogIn className="h-4 w-4" />{" "}
                 {connecting ? t("settings.ebay.account.waiting") : t("settings.ebay.account.connect")}
               </button>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-faint">
                 {keysChanged
                   ? t("settings.ebay.account.saveKeysFirst")
                   : !keysReady
@@ -1467,7 +1828,10 @@ function EbayTab({
               </span>
               <div className="flex-1" />
               {pasted === null && keysReady && (
-                <button className="text-xs text-accent hover:underline" onClick={() => setPasted("")}>
+                <button
+                  className="text-xs text-accent dark:text-blue-400 hover:underline"
+                  onClick={() => setPasted("")}
+                >
                   {t("settings.ebay.account.pasteInstead")}
                 </button>
               )}
@@ -1491,7 +1855,7 @@ function EbayTab({
                     {t("settings.ebay.account.connectButton")}
                   </button>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">{t("settings.ebay.account.pasteHelp")}</p>
+                <p className="mt-1 text-xs text-faint">{t("settings.ebay.account.pasteHelp")}</p>
               </div>
             )}
           </div>
@@ -1504,8 +1868,27 @@ function EbayTab({
           done={ebayReady(saved)}
           text={t("settings.ebay.listings.text")}
         >
+          <div className="grid grid-cols-2 gap-4">
+            <Field
+              label={t("settings.ebay.listings.site")}
+              value={sellOn}
+              options={ebaySiteOptions()}
+              onChange={(v) =>
+                setEbay({
+                  marketplace: v,
+                  // Policies belong to one site: the new site's are chosen anew.
+                  fulfillmentPolicyId: "",
+                  paymentPolicyId: "",
+                  returnPolicyId: "",
+                  // Prices are looked up where the cards are sold, unless another site was chosen for them.
+                  ...((ebay.searchMarketplace || "EBAY_US") === sellOn && { searchMarketplace: v }),
+                })
+              }
+            />
+            <p className="self-end pb-2 text-xs text-faint">{t("settings.ebay.listings.siteHint")}</p>
+          </div>
           {!current ? (
-            <p className="text-sm text-slate-500">{t("settings.ebay.listings.loading")}</p>
+            <p className="text-sm text-faint">{t("settings.ebay.listings.loading")}</p>
           ) : current.error ? (
             <ErrorNote>{current.error}</ErrorNote>
           ) : (
@@ -1514,7 +1897,7 @@ function EbayTab({
                 {!current.setup.optedIn && (
                   <div className="flex items-center gap-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                     <span className="flex-1">{t("settings.ebay.listings.policiesOff")}</span>
-                    <button className="btn shrink-0" disabled={busy} onClick={() => act(api.ebayOptIn)}>
+                    <button className="btn shrink-0" disabled={busy} onClick={() => act(() => api.ebayOptIn(sellOn))}>
                       {t("settings.ebay.listings.turnOn")}
                     </button>
                   </div>
@@ -1553,7 +1936,7 @@ function EbayTab({
                       <button
                         className="btn shrink-0 px-2"
                         title={t("settings.ebay.listings.addLocationTitle")}
-                        onClick={() => setPlace(place ? null : { postalCode: "", country: "US" })}
+                        onClick={() => setPlace(place ? null : { postalCode: "", country: sellOn.slice(5) })}
                       >
                         <Plus className="h-4 w-4" />
                       </button>
@@ -1592,11 +1975,24 @@ function EbayTab({
                   <button className="btn" onClick={() => setReloads((n) => n + 1)}>
                     <RefreshCw className="h-4 w-4" /> {t("settings.ebay.listings.reload")}
                   </button>
-                  <span className="text-xs text-slate-500">{t("settings.ebay.listings.reloadHint")}</span>
+                  <span className="text-xs text-faint">{t("settings.ebay.listings.reloadHint")}</span>
                 </div>
               </>
             )
           )}
+        </Section>
+      )}
+
+      {view.ebayConnected && (
+        <Section title={t("settings.ebay.description.title")} text={t("settings.ebay.description.text")}>
+          <DescriptionField
+            everyListing
+            value={ebay.description ?? ""}
+            onChange={(text) => setEbay({ description: text || undefined })}
+            label={t("settings.ebay.description.title")}
+            placeholder={t("settings.ebay.description.placeholder")}
+          />
+          <p className="text-xs text-faint">{t("settings.ebay.description.changed")}</p>
         </Section>
       )}
 
@@ -1605,7 +2001,10 @@ function EbayTab({
         done={view.imgbbKeySet}
         text={rich(t("settings.ebay.hosting.text"), {
           link: (s) => (
-            <button className="text-accent underline" onClick={() => openLink("https://api.imgbb.com/")}>
+            <button
+              className="text-accent dark:text-blue-400 underline"
+              onClick={() => openLink("https://api.imgbb.com/")}
+            >
               {s}
             </button>
           ),
@@ -1662,7 +2061,7 @@ function Section({
           {title}
           {done && <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-label={t("settings.tokenSaved")} />}
         </h2>
-        {text && <p className="mt-0.5 text-sm text-slate-500">{text}</p>}
+        {text && <p className="mt-0.5 text-sm text-faint">{text}</p>}
       </div>
       {children}
     </section>
@@ -1726,7 +2125,12 @@ function colorOptions(): SelectOption<Settings["scan"]["color"]>[] {
 
 function Status({ ok, text }: { ok: boolean; text: string }) {
   return (
-    <div className={clsx("flex items-center gap-1.5", ok ? "text-emerald-600" : "text-red-600")}>
+    <div
+      className={clsx(
+        "flex items-center gap-1.5",
+        ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-600 dark:text-red-400",
+      )}
+    >
       {ok ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
       <span className="selectable">{text}</span>
     </div>
@@ -1758,12 +2162,12 @@ function EngineOption({
           : "border-slate-200 hover:border-slate-300 dark:border-slate-700",
       )}
     >
-      <span className="flex items-center gap-2 text-accent">
+      <span className="flex items-center gap-2 text-accent dark:text-blue-400">
         {icon}
         <span className="text-sm font-medium text-slate-900 dark:text-slate-100">{title}</span>
-        {badge && <span className="text-[11px] text-slate-400">{badge}</span>}
+        {badge && <span className="text-2xs text-slate-600 dark:text-slate-400">{badge}</span>}
       </span>
-      <span className="text-xs text-slate-500">{text}</span>
+      <span className="text-xs text-slate-600 dark:text-slate-400">{text}</span>
     </button>
   );
 }

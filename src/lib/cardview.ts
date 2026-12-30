@@ -5,17 +5,21 @@ import type {
   EbayMarket,
   PriceRange,
   EbayListing,
+  EbayPreview,
   ItemDetail,
   ItemEdit,
   ItemStatus,
   ItemSummary,
   Json,
+  ListingPlan,
+  LlmService,
   RemoteItem,
+  Sale,
   SlabLabel,
   Stage,
 } from "./api";
 import { t } from "../i18n";
-import { basename, fileUrl } from "./format";
+import { basename, fileUrl, LLM_NAMES } from "./format";
 
 export interface Row {
   key: string;
@@ -51,12 +55,23 @@ export interface Row {
   byAgent?: boolean;
   reviewNote?: string;
   location?: string;
+  collection?: string;
+  /** The location and the collection themselves (`CardGroup.id`), whose colours a row looks up. */
+  locationId?: number | null;
+  collectionId?: number | null;
+  /** The card's sale, once it sold. */
+  sold?: Sale | null;
   /** Cards page: the session it is in, and how many identified cards are the same card. */
   sessionName?: string;
   copies?: number;
   ebay?: EbayListing | null;
   /** What its active eBay listings ask. */
   marketRange?: PriceRange | null;
+  /** The card as its eBay listing, once that was read (the listing columns show it). */
+  listing?: EbayPreview;
+  year?: string;
+  /** What the user set for its eBay listing. */
+  plan?: ListingPlan;
 }
 
 export interface CardImage {
@@ -98,6 +113,9 @@ export interface CardView {
   condition: string | null;
   gradingEndpoint: string | null;
   gradingRecords: Json[];
+  /** What the AI agent or the LLM service (`gradingBy`, its name) that graded the card said decided it. */
+  gradingNote?: string;
+  gradingBy?: string;
   images: CardImage[];
   gradingImages: CardImage[];
   /** The card cropped and straightened (front, then back). */
@@ -111,6 +129,10 @@ export interface CardView {
   priceNote?: string | null;
   /** Identified by an AI agent: how sure it was, and what it read. */
   agent?: { certainty: string | null; note: string };
+  /** Identified by an LLM service: which one and with what model, how sure it was, and what it read. */
+  llm?: { service: string; model: string; certainty: string | null; note: string };
+  /** What an LLM service processed for the card, whatever it did. */
+  tokens?: { input: number; output: number };
   /** How Ximilar read it, when not the usual way: "front + back", "Magic AI", a custom endpoint. */
   via?: string;
   /** Ximilar found the card turned in the image (its `Rotation` tag wasn't `rotation_ok`). */
@@ -248,18 +270,47 @@ export function rowFromItem(i: ItemSummary): Row {
     byAgent: byAgent(i),
     reviewNote: i.reviewNote,
     location: i.location,
+    collection: i.collection,
+    locationId: i.locationId,
+    collectionId: i.collectionId,
+    sold: i.sold,
     ebay: i.ebay,
     marketRange: i.marketRange,
+    year: i.year,
+    plan: i.listingPlan,
   };
 }
 
-export type SortKey = "seq" | "name" | "set" | "confidence" | "price" | "grade";
+export type SortKey =
+  | "seq"
+  | "name"
+  | "set"
+  | "confidence"
+  | "price"
+  | "grade"
+  | "collection"
+  | "location"
+  | "title"
+  | "category"
+  | "condition"
+  | "listPrice"
+  | "listing";
 export interface Sort {
   key: SortKey;
   desc: boolean;
 }
 
 const CONFIDENCE_RANK: Record<string, number> = { high: 0, local: 1, agent: 1, medium: 2, low: 3 };
+/** A listing's way onto eBay and off it. */
+const EBAY_RANK: Record<string, number> = { draft: 0, scheduled: 1, listed: 2, sold: 3, ended: 4 };
+
+/** The price asked for a card's listing: the one set for it, else its offer's, else the one its listing would
+ * start from (all of which the listing read from the app says; a row without one has only its offer). */
+export function listPrice(r: Pick<Row, "ebay" | "listing">): { value: number; currency: string } | null {
+  const l = r.listing;
+  if (l?.price != null) return { value: l.price, currency: l.currency };
+  return r.ebay?.status && r.ebay.price != null ? { value: r.ebay.price, currency: r.ebay.currency } : null;
+}
 
 function sortValue(r: Row, key: SortKey): string | number | null {
   switch (key) {
@@ -275,6 +326,20 @@ function sortValue(r: Row, key: SortKey): string | number | null {
       return r.price;
     case "grade":
       return r.grade;
+    case "collection":
+      return r.collection?.toLowerCase() || null;
+    case "location":
+      return r.location?.toLowerCase() || null;
+    case "title":
+      return r.listing?.title.toLowerCase() || null;
+    case "category":
+      return r.listing?.category?.toLowerCase() || null;
+    case "condition":
+      return r.listing?.condition?.toLowerCase() || null;
+    case "listPrice":
+      return listPrice(r)?.value ?? null;
+    case "listing":
+      return r.ebay?.status ? (EBAY_RANK[r.ebay.status] ?? null) : null;
   }
 }
 
@@ -428,6 +493,7 @@ export function viewFromItem(i: ItemDetail): CardView {
   const { ident, slab } = matchOf(i.recognition?.response);
   const best = ident?.best_match ?? {};
   const images: CardImage[] = [{ label: t("common.front"), src: fileUrl(i.previewPath), path: i.frontPath }];
+  const [readBy, gradedBy] = [llmNameOf(i.recognition?.endpoint), llmNameOf(i.grading?.engine)];
   if (i.backPath) images.push({ label: t("common.back_side"), src: fileUrl(i.backPreviewPath), path: i.backPath });
   return {
     title: i.fullName || i.name || (i.idType == null ? basename(i.frontPath) : t("status.noMatch")),
@@ -458,6 +524,8 @@ export function viewFromItem(i: ItemDetail): CardView {
     condition: i.condition,
     gradingEndpoint: i.grading?.endpoint ?? null,
     gradingRecords: i.grading?.response?.records ?? [],
+    gradingNote: i.grading?.engine === "agent" || gradedBy ? String(i.grading.note ?? "") : undefined,
+    gradingBy: gradedBy,
     images,
     gradingImages: i.gradingImages.map((p) => ({ label: labelOf(p), src: fileUrl(p), path: p })),
     cropImages: i.cropImages.map((p, n) => ({ label: cropLabelOf(i.crop, n), src: fileUrl(p), path: p })),
@@ -473,7 +541,22 @@ export function viewFromItem(i: ItemDetail): CardView {
       i.recognition?.endpoint === "agent"
         ? { certainty: i.recognition.certainty ?? null, note: String(i.recognition.note ?? "") }
         : undefined,
+    llm: readBy
+      ? {
+          service: readBy,
+          model: String(i.recognition.model ?? ""),
+          certainty: i.recognition.certainty ?? null,
+          note: String(i.recognition.note ?? ""),
+        }
+      : undefined,
+    tokens: i.inputTokens || i.outputTokens ? { input: i.inputTokens ?? 0, output: i.outputTokens ?? 0 } : undefined,
   };
+}
+
+/** The LLM service a stored answer's `llm/<service>` names; one this version doesn't know goes by its id. */
+function llmNameOf(engine: unknown): string | undefined {
+  const service = /^llm\/(.+)$/.exec(String(engine ?? ""))?.[1];
+  return service && (LLM_NAMES[service as LlmService] ?? service);
 }
 
 const STANDARD_ENDPOINT = /^collectibles\/v2\/((tcg|sport|comics|slab)_id|analyze)$/;

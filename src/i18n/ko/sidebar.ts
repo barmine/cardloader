@@ -4,9 +4,11 @@ import type en from "../en/sidebar";
 const messages: Messages<typeof en> = {
   nav: {
     home: "홈",
+    chat: "채팅",
     sessions: "세션",
     cards: "카드",
     settings: "설정",
+    marketplaces: "마켓",
   },
   unsavedSettings: "저장되지 않은 설정",
   poweredBy: "Ximilar 제공",

@@ -4,9 +4,11 @@ import type en from "../en/sidebar";
 const messages: Messages<typeof en> = {
   nav: {
     home: "Inicio",
+    chat: "Chat",
     sessions: "Sesiones",
     cards: "Cartas",
     settings: "Ajustes",
+    marketplaces: "Mercados",
   },
   unsavedSettings: "Ajustes sin guardar",
   poweredBy: "Con la tecnología de Ximilar",

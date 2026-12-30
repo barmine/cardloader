@@ -15,7 +15,8 @@ const messages: Messages<typeof en> = {
   upload: "Envoyer",
   uploadTitle: "Envoyer cette session vers Ximilar Cards Cloud",
   publishOnEbay: "Publier sur eBay",
-  publishOnEbayTitle: "Publier les brouillons : ils seront en ligne sur eBay",
+  publishOnEbayTitle:
+    "Publier les annonces préparées : elles seront en ligne sur eBay, maintenant ou au moment de votre choix",
   sellMenu: "Mettre en vente ou exporter les cartes",
   sellExport: "Vendre / Exporter",
   sessionActions: "Actions de la session",
@@ -32,6 +33,9 @@ const messages: Messages<typeof en> = {
     cropping: "{count} en recadrage",
     pricing: "{count} en estimation",
     waitingForAgent: "{count} en attente de l’agent IA",
+    tokens: { one: "{count} token", other: "{count} tokens" },
+    tokensTitle:
+      "Tokens traités par le service LLM pour ces cartes : {input} lus (questions et images), {output} écrits",
   },
   cloud: {
     notSynced: "Cards Cloud : non synchronisée",
@@ -90,9 +94,29 @@ const messages: Messages<typeof en> = {
     title: "Publier sur eBay ?",
     confirm: { one: "Publier {count} annonce", other: "Publier {count} annonces" },
     text: {
-      one: "Le brouillon sera mis en ligne sur eBay au prix fixé lors de sa création. Les frais d’eBay s’appliquent dès la mise en vente ou la vente.",
+      one: "L’annonce sera mise en ligne sur eBay au prix fixé lors de sa préparation. Les frais d’eBay s’appliquent dès la mise en vente ou la vente.",
       other:
-        "{count} brouillons seront mis en ligne sur eBay aux prix fixés lors de leur création. Les frais d’eBay s’appliquent dès la mise en vente ou la vente.",
+        "{count} annonces seront mises en ligne sur eBay aux prix fixés lors de leur préparation. Les frais d’eBay s’appliquent dès la mise en vente ou la vente.",
+    },
+    later: "Mettre en ligne plus tard",
+    date: "Date",
+    time: "Heure",
+    laterHint:
+      "eBay ne montre pas l’annonce aux acheteurs d’ici là et la met en ligne de lui-même. Le début peut être dans 3 semaines au plus. Pour modifier l’annonce avant, préparez-la de nouveau ici : eBay ne permet pas de modifier sur son site une annonce créée par une application.",
+    schedule: { one: "Programmer {count} annonce", other: "Programmer {count} annonces" },
+    tooSoon: "Choisissez un moment dans au moins 5 minutes.",
+    tooLate: "eBay programme une annonce au plus 3 semaines à l’avance.",
+    move: {
+      title: {
+        one: "Modifier la mise en ligne",
+        other: "Modifier la mise en ligne",
+      },
+      text: {
+        one: "L’annonce sera mise en ligne sur eBay au nouveau moment. D’ici là, les acheteurs ne la voient pas.",
+        other:
+          "{count} annonces seront mises en ligne sur eBay au nouveau moment. D’ici là, les acheteurs ne les voient pas.",
+      },
+      confirm: "Modifier le début",
     },
   },
   deleteCards: {
@@ -124,16 +148,18 @@ const messages: Messages<typeof en> = {
   },
   ebay: {
     job: {
-      drafts: "création des brouillons",
+      drafts: "préparation des annonces",
       publish: "publication",
       refresh: "vérification des annonces",
       remove: "retrait",
       working: "en cours",
+      update: "mise à jour des annonces",
     },
     running: "eBay : {job}…",
     runningProgress: "eBay : {job} {done}/{total}…",
     status: "eBay : {status}",
-    drafts: { one: "{count} brouillon", other: "{count} brouillons" },
+    drafts: { one: "{count} non publiée", other: "{count} non publiées" },
+    scheduled: { one: "{count} programmée", other: "{count} programmées" },
     listed: "{count} en ligne",
     sold: "{count} vendue(s)",
     nothingListed: "rien en ligne",
@@ -245,17 +271,38 @@ const messages: Messages<typeof en> = {
       "Identifie les cartes de la session Cardloader {name} (id {id}) via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
     price:
       "Fixe le prix des cartes de la session Cardloader {name} (id {id}) via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
+    grade:
+      "Grade les cartes de la session Cardloader {name} (id {id}) via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
     crop: "Recadre les cartes de la session Cardloader {name} (id {id}) via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
     identifyPrice:
       "Identifie les cartes de la session Cardloader {name} (id {id}) et fixe leur prix via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
+    identifyGrade:
+      "Identifie et grade les cartes de la session Cardloader {name} (id {id}) via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
     identifyCrop:
       "Identifie et recadre les cartes de la session Cardloader {name} (id {id}) via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
+    priceGrade:
+      "Fixe le prix des cartes de la session Cardloader {name} (id {id}) et grade-les via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
     priceCrop:
       "Fixe le prix des cartes de la session Cardloader {name} (id {id}) et recadre-les via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
+    gradeCrop:
+      "Grade et recadre les cartes de la session Cardloader {name} (id {id}) via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
+    identifyPriceGrade:
+      "Identifie les cartes de la session Cardloader {name} (id {id}), fixe leur prix et grade-les via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
     identifyPriceCrop:
       "Identifie les cartes de la session Cardloader {name} (id {id}), fixe leur prix et recadre-les via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
+    identifyGradeCrop:
+      "Identifie, grade et recadre les cartes de la session Cardloader {name} (id {id}) via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
+    priceGradeCrop:
+      "Fixe le prix des cartes de la session Cardloader {name} (id {id}), grade-les et recadre-les via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
+    identifyPriceGradeCrop:
+      "Identifie les cartes de la session Cardloader {name} (id {id}), fixe leur prix, grade-les et recadre-les via MCP, et continue jusqu’à ce qu’aucune carte ne t’attende.",
     withTitles: "{prompt} Rédige aussi le titre de l’annonce de chaque carte.",
     copy: "Copier le prompt",
+  },
+  agentGrading: {
+    one: "<b>{count} carte</b> attend que votre agent IA la grade. Demandez-lui, p. ex. dans Claude : « {prompt} »",
+    other:
+      "<b>{count} cartes</b> attendent que votre agent IA les grade. Demandez-lui, p. ex. dans Claude : « {prompt} »",
   },
   agentCropping: {
     one: "<b>{count} carte</b> attend que votre agent IA trouve ses coins. Demandez-lui, p. ex. dans Claude : « {prompt} »",

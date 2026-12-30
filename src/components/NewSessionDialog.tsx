@@ -19,6 +19,7 @@ import {
   Search,
   Settings,
   ShoppingBag,
+  Sparkles,
   TriangleAlert,
   Zap,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import {
   type IdMode,
   type NewSession,
   type Pairing,
+  type CardGroup,
   type CsvPreview,
   type Engine,
   type GradingMode,
@@ -54,11 +56,14 @@ import {
   defaultSessionName,
   ebayScaleFor,
   engineLabels,
+  engineNameIn,
   engineOf,
+  gradedByAgent,
   gradeEngineOf,
   gradingLabels,
   gradingOf,
   idModeLabels,
+  LLM_NAMES,
   pricedByAgent,
   pricedOnEbay,
   pricesOf,
@@ -69,13 +74,16 @@ import {
   titleChosen,
   type TaskChoice,
   usesApi,
+  usesLlm,
   withGradeMode,
   withTasks,
   writesTitlesOf,
 } from "../lib/format";
 import { ebaySite as siteName, ebaySiteOptions } from "../lib/ebaySites";
 import { patternOf } from "../lib/titlePattern";
+import LlmFields, { type LlmSetup } from "./LlmFields";
 import { modelOption, useModels } from "./LocalModels";
+import { groupNamed, Suggestions, useInventory } from "./Inventory";
 import Modal, { ErrorNote } from "./Modal";
 import Select, { optionsOf, type SelectOption } from "./Select";
 
@@ -133,6 +141,18 @@ export default function NewSessionDialog({
     from && from.sourceKind !== "scanner" && !from.options.bothSides ? from.options.pairing : null,
   );
   const [options, setOptions] = useState<SessionOptions | null>(from?.options ?? null);
+  const [inventory] = useInventory();
+  // The session's box and collection are typed by name; until then they are the ones its options refer to.
+  const [typed, setTyped] = useState<{ location?: string; collection?: string }>({});
+  const nameOf = (groups: CardGroup[] | undefined, id?: number | null) => groups?.find((g) => g.id === id)?.name ?? "";
+  const locationName = typed.location ?? nameOf(inventory?.locations, options?.locationId);
+  const collectionName = typed.collection ?? nameOf(inventory?.collections, options?.collectionId);
+  /** The options with the box and the collection typed: the ones of those names, or new ones. */
+  const withGroups = async (o: SessionOptions): Promise<SessionOptions> => ({
+    ...o,
+    ...(typed.location !== undefined ? { locationId: await groupNamed("location", typed.location) } : {}),
+    ...(typed.collection !== undefined ? { collectionId: await groupNamed("collection", typed.collection) } : {}),
+  });
   const [tokenSet, setTokenSet] = useState(true);
   /** Whether agents can connect and run sessions (Settings → AI agents): an agent session needs both. */
   const [agentsReady, setAgentsReady] = useState(true);
@@ -140,6 +160,8 @@ export default function NewSessionDialog({
   const [ebaySearch, setEbaySearch] = useState(true);
   /** The eBay site prices are searched on unless the session says (Settings › Selling). */
   const [defaultSite, setDefaultSite] = useState("EBAY_US");
+  /** The LLM services of Settings: their models and which have a key. */
+  const [llm, setLlm] = useState<LlmSetup | null>(null);
   /** The user's title templates (Settings › Selling), of which the session can choose one. */
   const [loadedTemplates, setTemplates] = useState<TitleTemplate[] | null>(null);
   const templates = loadedTemplates ?? [];
@@ -161,6 +183,9 @@ export default function NewSessionDialog({
       setAgentsReady(s.mcp.enabled && s.mcp.allowRun);
       setEbaySearch(s.ebaySearch);
       setTemplates(s.titles);
+      setLlm({ settings: s.llm, keys: s.llmKeys });
+      // A session that asks no LLM service has none of its own: one given a task here starts with Settings'.
+      if (from && !usesLlm(from.options)) setOptions((o) => o && { ...o, llmService: s.llm.service, llmModel: "" });
       setDefaultSite(s.ebay.searchMarketplace || "EBAY_US");
       // Scanner sessions always scan with the settings in Settings → Scanner (see `saveScan`).
       if (from?.sourceKind === "scanner") {
@@ -196,12 +221,14 @@ export default function NewSessionDialog({
         scan: s.scan,
         syncRemote: s.syncByDefault,
         engine: s.engine,
-        // Each task starts with the default engine: an agent identifies but never grades, and Ximilar's prices
-        // come only with its identification.
+        // Each task starts with the default engine, but an agent grades only where it is chosen to; and Ximilar's
+        // prices come only with its identification.
         gradeEngine: s.engine === "agent" ? "ximilar" : s.engine,
         prices: s.priceStats && s.engine === "ximilar" ? "ximilar" : "off",
         ebaySite: s.ebay.searchMarketplace || "EBAY_US",
         localModel: s.localModel,
+        llmService: s.llm.service,
+        llmModel: "",
       };
       setOptions(withKindDefaults(options, s.defaultIdMode, options.pairing));
     });
@@ -303,15 +330,26 @@ export default function NewSessionDialog({
   const identifiesLocally = identifies && options?.engine === "local";
   const gradeEngine = options ? gradeEngineOf(options) : "ximilar";
   const gradesLocally = grading !== "off" && gradeEngine === "local";
-  // Ximilar cuts the cards itself; the local model or an agent finds their corners and Cardloader cuts.
+  const agentGrades = !!options && gradedByAgent(options);
+  const llmGrades = grading !== "off" && gradeEngine === "llm";
+  // Cardloader names the condition of a grade given here (`local::grade`), on a scale it knows.
+  const ownScale = gradesLocally || agentGrades || llmGrades;
+  // Ximilar cuts the cards itself; the local model, an LLM or an agent finds their corners and Cardloader cuts.
   const cropEngine = options ? cropEngineOf(options) : "ximilar";
   const cropsLocally = savesCrops && cropEngine === "local";
   const agentCrops = savesCrops && cropEngine === "agent";
+  const llmCrops = savesCrops && cropEngine === "llm";
+  // One service and one model of it do whatever the session gives to an LLM.
+  const llmIdentifies = identifies && options?.engine === "llm";
+  const llmService = options?.llmService ?? llm?.settings.service ?? "openai";
+  const llmName = LLM_NAMES[llmService];
+  const llmShared = [llmIdentifies, llmGrades, llmCrops].filter(Boolean).length > 1;
+  const needsLlmKey = (llmIdentifies || llmGrades || llmCrops) && !!llm && !llm.keys.includes(llmService);
   const prices: Prices = options ? pricesOf(options) : "off";
   // eBay's listings price the cards, with the local model or an agent saying which of them are the card.
   const pricesLocally = prices === "ebay_local";
   const usesLocal = identifiesLocally || pricesLocally || gradesLocally || cropsLocally;
-  // An AI agent connected over MCP identifies the cards, prices them, or finds them in their pictures.
+  // An AI agent connected over MCP identifies the cards, prices or grades them, or finds them in their pictures.
   const agent = !!options && agentOf(options);
   const agentPrices = pricedByAgent(prices);
   const ebayPrices = pricedOnEbay(prices);
@@ -336,7 +374,7 @@ export default function NewSessionDialog({
       if (!o) return o;
       const priced: SessionOptions =
         engine !== "ximilar" && chosenPrices(o) === "ximilar" ? { ...o, prices: "ebay", priceStats: false } : o;
-      return o.engine === "local" || engine === "local"
+      return KIND_ENGINES.includes(o.engine) || KIND_ENGINES.includes(engine)
         ? withKindDefaults({ ...priced, engine }, idMode, basePairing)
         : { ...priced, engine };
     });
@@ -350,7 +388,7 @@ export default function NewSessionDialog({
     setOptions((o) => {
       if (!o) return o;
       const scaled = { ...o, conditionMode: ebayScaleFor(mode, o.conditionMode) };
-      return identifiesLocally ? withKindDefaults(scaled, mode, basePairing) : scaled;
+      return identifiesLocally || llmIdentifies ? withKindDefaults(scaled, mode, basePairing) : scaled;
     });
   };
   // Only grading and cropping use more than a 300 dpi scan (the runner's `scan_settings`).
@@ -360,17 +398,20 @@ export default function NewSessionDialog({
   const model = ready.find((m) => m.id === options?.localModel) ?? ready[0];
   // One of the user's templates makes the titles, exactly.
   const templated = !!options && chosenTemplate(options, templates) !== "" && titleChosen(options);
+  // An agent or an LLM service isn't asked for titles then; the local model still is, for the details.
+  const templateMakesTitles = templated && (agent || llmIdentifies);
   // The small local models make up what a title would sell.
   const canWriteTitles = !identifiesLocally || !model || model.writesTitles;
   const picked = options && usesLocal && model ? { ...options, localModel: model.id } : options;
   // What each task does is written out: prices and the grading engine as they are read, only identified cards go
-  // to Cards Cloud, and only identifying can be an agent's.
+  // to Cards Cloud, and `engine` is an agent only for identifying.
   const chosen =
     picked &&
     ({
       ...picked,
       gradeEngine: gradeEngineOf(picked),
       cropEngine: cropEngineOf(picked),
+      llmModel: picked.llmModel?.trim(),
       // Hidden for trading cards: a Magic AI ticked before switching to them doesn't stay on.
       magicAi: picked.magicAi && sessionIdMode !== "tcg",
       // Kept while a chosen template makes the titles: it counts again once there is none.
@@ -386,7 +427,8 @@ export default function NewSessionDialog({
   const canRun =
     (!needsToken || tokenSet) &&
     (!usesLocal || !!model) &&
-    (!(agent || agentPrices || agentCrops) || agentsReady) &&
+    (!(agent || agentPrices || agentGrades || agentCrops) || agentsReady) &&
+    !needsLlmKey &&
     (!ebayPrices || ebaySearch);
   // Everything still to fill in or set up, in one list above the buttons, each with the tab it is on.
   const found: (Issue | false | null | undefined)[] = [
@@ -410,12 +452,19 @@ export default function NewSessionDialog({
               : ("crop" as const),
         settings: "models",
       },
+    needsLlmKey && {
+      text: t("newSession.needsLlmKey", { service: llmName }),
+      tab: llmIdentifies ? ("identify" as const) : llmGrades ? ("grade" as const) : ("crop" as const),
+      settings: "llm",
+    },
     (agent || agentPrices) &&
       !agentsReady && {
         text: t(agent ? "newSession.needsAgents" : "newSession.needsAgentsPrices"),
         tab: agent ? ("identify" as const) : ("prices" as const),
         settings: "agents",
       },
+    agentGrades &&
+      !agentsReady && { text: t("newSession.needsAgentsGrade"), tab: "grade" as const, settings: "agents" },
     agentCrops && !agentsReady && { text: t("newSession.needsAgentsCrop"), tab: "crop" as const, settings: "agents" },
     ebayPrices && !ebaySearch && { text: t("newSession.needsEbay"), tab: "prices" as const, settings: "ebay" },
   ];
@@ -442,7 +491,7 @@ export default function NewSessionDialog({
     setError(null);
     try {
       await saveScan();
-      const saved = await api.updateSession(from.id, name, sessionIdMode, chosen);
+      const saved = await api.updateSession(from.id, name, sessionIdMode, await withGroups(chosen));
       onSaved?.(saved);
       onClose();
     } catch (e) {
@@ -455,14 +504,14 @@ export default function NewSessionDialog({
     if (!chosen) return;
     setBusy(true);
     setError(null);
-    const session: NewSession = {
-      name,
-      sourceKind: kind,
-      sourceRef: kind === "scanner" ? scanner : kind === "csv" ? csvPath : folder,
-      idMode: sessionIdMode,
-      options: chosen,
-    };
     try {
+      const session: NewSession = {
+        name,
+        sourceKind: kind,
+        sourceRef: kind === "scanner" ? scanner : kind === "csv" ? csvPath : folder,
+        idMode: sessionIdMode,
+        options: await withGroups(chosen),
+      };
       await saveScan();
       const created =
         kind === "csv"
@@ -493,7 +542,7 @@ export default function NewSessionDialog({
             <FolderOpen className="h-4 w-4" /> {t("newSession.browse")}
           </button>
         </div>
-        <p className={clsx("mt-1 text-xs", needsCropFolder ? "text-amber-700 dark:text-amber-400" : "text-slate-500")}>
+        <p className={clsx("mt-1 text-xs", needsCropFolder ? "text-amber-700 dark:text-amber-400" : "text-faint")}>
           {needsCropFolder ? t("newSession.crop.choose") : t("newSession.crop.hint")}
         </p>
       </div>
@@ -509,7 +558,7 @@ export default function NewSessionDialog({
       {cropEngine === "ximilar" && (
         <div className="col-span-2">
           <Check label={t("newSession.crop.level")} checked={options.cropLevel} onChange={(v) => set("cropLevel", v)} />
-          <p className="mt-1 pl-6 text-xs text-slate-500">{t("newSession.crop.levelHint")}</p>
+          <p className="mt-1 pl-6 text-xs text-faint">{t("newSession.crop.levelHint")}</p>
         </div>
       )}
     </>
@@ -530,6 +579,22 @@ export default function NewSessionDialog({
         )}
       />
     </div>
+  );
+
+  /** The LLM service and its model, on the tab of every task they do: changed on one, they change on all. */
+  const llmFields = (
+    <LlmFields
+      setup={llm}
+      service={llmService}
+      model={options?.llmModel ?? ""}
+      onChange={(llmService, llmModel) => setOptions((o) => o && { ...o, llmService, llmModel })}
+    />
+  );
+  const llmNote = (text: string) => (
+    <p className="col-span-2 -mt-2 text-xs text-faint">
+      {text}
+      {llmShared && ` ${t("newSession.llm.shared")}`}
+    </p>
   );
 
   const buttons = editing ? (
@@ -585,6 +650,52 @@ export default function NewSessionDialog({
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </div>
 
+        {/* Where the cards go once scanned: their box, and what they are for. Each new card takes both. */}
+        {options && (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="session-location">
+                {t("inventory.session.location")}
+              </label>
+              <input
+                id="session-location"
+                className="input"
+                value={locationName}
+                maxLength={80}
+                placeholder={t("inventory.session.locationPlaceholder")}
+                onChange={(e) => setTyped({ ...typed, location: e.target.value })}
+              />
+              <Suggestions
+                names={(inventory?.locations ?? []).slice(0, 6)}
+                value={locationName}
+                onPick={(location) => setTyped({ ...typed, location })}
+              />
+              <p className="text-xs text-faint">{t("inventory.session.locationHint")}</p>
+            </div>
+            {identifies && (
+              <div className="space-y-1.5">
+                <label className="label" htmlFor="session-collection">
+                  {t("inventory.session.collection")}
+                </label>
+                <input
+                  id="session-collection"
+                  className="input"
+                  value={collectionName}
+                  maxLength={80}
+                  placeholder={t("inventory.session.collectionPlaceholder")}
+                  onChange={(e) => setTyped({ ...typed, collection: e.target.value })}
+                />
+                <Suggestions
+                  names={(inventory?.collections ?? []).slice(0, 6)}
+                  value={collectionName}
+                  onPick={(collection) => setTyped({ ...typed, collection })}
+                />
+                <p className="text-xs text-faint">{t("inventory.session.collectionHint")}</p>
+              </div>
+            )}
+          </div>
+        )}
+
         {options && (
           <div>
             <label className="label">{t("newSession.whatToDo")}</label>
@@ -618,9 +729,9 @@ export default function NewSessionDialog({
                     >
                       {on && <CheckMark className="h-3 w-3" strokeWidth={3} />}
                     </span>
-                    <Icon className="h-5 w-5 text-accent" />
+                    <Icon className="h-5 w-5 text-accent dark:text-blue-400" />
                     <span className="text-sm font-medium">{t(`newSession.tasks.${k}`)}</span>
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-slate-600 dark:text-slate-400">
                       {needsIdentify ? t("newSession.needsIdentify") : t(`newSession.taskHints.${k}`)}
                     </span>
                   </button>
@@ -645,9 +756,9 @@ export default function NewSessionDialog({
                     : "border-slate-200 enabled:hover:border-slate-300 dark:border-slate-700",
                 )}
               >
-                <Icon className="h-5 w-5 text-accent" />
+                <Icon className="h-5 w-5 text-accent dark:text-blue-400" />
                 <span className="text-sm font-medium">{sourceLabels()[k]}</span>
-                <span className="text-xs text-slate-500">{t(`newSession.sources.${k}`)}</span>
+                <span className="text-xs text-slate-600 dark:text-slate-400">{t(`newSession.sources.${k}`)}</span>
               </button>
             ))}
           </div>
@@ -670,7 +781,7 @@ export default function NewSessionDialog({
                 </button>
               )}
             </div>
-            {!csvPath && !editing && <p className="text-xs text-slate-500">{t("newSession.csv.help")}</p>}
+            {!csvPath && !editing && <p className="text-xs text-faint">{t("newSession.csv.help")}</p>}
             {csv?.error && <ErrorNote>{csv.error}</ErrorNote>}
             {csv?.preview && !editing && <CsvSummary preview={csv.preview} />}
             {csv?.preview && csv.preview.cardsWithImages > 0 && !editing && (
@@ -707,7 +818,7 @@ export default function NewSessionDialog({
                 <p
                   className={clsx(
                     "mt-1 text-xs",
-                    imageCount === 0 && kind === "folder" ? "text-amber-700 dark:text-amber-400" : "text-slate-500",
+                    imageCount === 0 && kind === "folder" ? "text-amber-700 dark:text-amber-400" : "text-faint",
                   )}
                 >
                   {kind === "watch_folder"
@@ -760,9 +871,7 @@ export default function NewSessionDialog({
                     options={dpiOptions()}
                     disabled={!grades}
                   />
-                  {!grades && (
-                    <p className="mt-1 text-xs text-slate-500">{t("newSession.scanner.dpiWhenNotGrading")}</p>
-                  )}
+                  {!grades && <p className="mt-1 text-xs text-faint">{t("newSession.scanner.dpiWhenNotGrading")}</p>}
                 </div>
                 <div>
                   <label className="label">{t("newSession.scanner.sides")}</label>
@@ -790,7 +899,7 @@ export default function NewSessionDialog({
                     options={multifeedOptions()}
                   />
                 </div>
-                <p className="col-span-3 -mt-1 text-xs text-slate-500">{t("newSession.scanner.shared")}</p>
+                <p className="col-span-3 -mt-1 text-xs text-faint">{t("newSession.scanner.shared")}</p>
               </div>
             )}
           </div>
@@ -841,21 +950,21 @@ export default function NewSessionDialog({
                     "-mb-px flex items-baseline gap-1.5 border-b-2 px-3 py-2 text-sm",
                     shownTab === k
                       ? "border-accent font-medium text-slate-900 dark:text-white"
-                      : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
+                      : "border-transparent text-faint hover:text-slate-800 dark:hover:text-slate-200",
                   )}
                 >
                   {t(`newSession.tasks.${k}`)}
                   {issues.some((i) => i.tab === k) && (
                     <span className="h-1.5 w-1.5 self-center rounded-full bg-amber-500" aria-hidden />
                   )}
-                  <span className="text-xs font-normal text-slate-400">
+                  <span className="text-xs font-normal text-faint">
                     {k === "identify"
-                      ? engineLabels()[options.engine]
+                      ? engineNameIn(options, options.engine)
                       : k === "prices"
                         ? prices === "ebay"
                           ? siteName(options.ebaySite || defaultSite)
                           : t(`status.prices.${prices}`)
-                        : engineLabels()[k === "grade" ? gradeEngine : cropEngine]}
+                        : engineNameIn(options, k === "grade" ? gradeEngine : cropEngine)}
                   </span>
                 </button>
               ))}
@@ -866,13 +975,14 @@ export default function NewSessionDialog({
                 <>
                   <div>
                     <label className="label">{t("newSession.identifyWith")}</label>
-                    <Select value={options.engine} onChange={chooseEngine} options={engineOptions(true)} />
+                    <Select value={options.engine} onChange={chooseEngine} options={engineOptions()} />
                   </div>
-                  {identifiesLocally ? modelField : <div />}
+                  {identifiesLocally ? modelField : llmIdentifies ? llmFields : <div />}
+                  {llmIdentifies && llmNote(t("newSession.llm.note", { service: llmName }))}
                   {identifiesLocally && (
-                    <p className="col-span-2 -mt-2 text-xs text-slate-500">{t("newSession.localNote")}</p>
+                    <p className="col-span-2 -mt-2 text-xs text-faint">{t("newSession.localNote")}</p>
                   )}
-                  {agent && <p className="col-span-2 -mt-2 text-xs text-slate-500">{t("newSession.agentNote")}</p>}
+                  {agent && <p className="col-span-2 -mt-2 text-xs text-faint">{t("newSession.agentNote")}</p>}
                   <div>
                     <label className="label">{t("newSession.identifyAs")}</label>
                     <Select
@@ -881,9 +991,24 @@ export default function NewSessionDialog({
                       options={identifiesLocally ? localKindOptions() : optionsOf(idModeLabels())}
                     />
                   </div>
-                  <div />
+                  {/* The service is told the game or the sport, like the type. */}
+                  {llmIdentifies && (idMode === "tcg" || idMode === "sport") ? (
+                    <div>
+                      <label className="label">{t(`newSession.known.${idMode === "tcg" ? "game" : "sport"}`)}</label>
+                      <Select
+                        value={knownGame(idMode, options.subcategory) ? options.subcategory : ""}
+                        onChange={(v) => set("subcategory", v)}
+                        options={(idMode === "tcg" ? gameOptions() : sportOptions()).map((o) => ({
+                          ...o,
+                          hint: undefined,
+                        }))}
+                      />
+                    </div>
+                  ) : (
+                    <div />
+                  )}
                   {/* A comic is read off its cover: its back says nothing about it. */}
-                  {identifiesLocally && sessionIdMode !== "comics" && (
+                  {(identifiesLocally || llmIdentifies) && sessionIdMode !== "comics" && (
                     <div className="col-span-2">
                       <Check
                         label={t("newSession.localBack.label")}
@@ -896,24 +1021,31 @@ export default function NewSessionDialog({
                           })
                         }
                       />
-                      <p className="mt-1 pl-6 text-xs text-slate-500">{t("newSession.localBack.hint")}</p>
+                      <p className="mt-1 pl-6 text-xs text-faint">
+                        {t(llmIdentifies ? "newSession.llm.backHint" : "newSession.localBack.hint")}
+                      </p>
                     </div>
                   )}
-                  {(agent || identifiesLocally) && (
+                  {(agent || llmIdentifies || identifiesLocally) && (
                     <div className="col-span-2">
                       <Hinted
                         label={t("newSession.writeTitles.label")}
-                        checked={!!options.writeTitles && canWriteTitles && !(agent && templated)}
-                        disabled={!canWriteTitles || (agent && templated)}
+                        checked={!!options.writeTitles && canWriteTitles && !templateMakesTitles}
+                        disabled={!canWriteTitles || templateMakesTitles}
                         onChange={(v) => set("writeTitles", v)}
                         hint={t(
-                          agent && templated
-                            ? "newSession.writeTitles.templateMakes"
-                            : agent
-                              ? "newSession.writeTitles.agentHint"
-                              : canWriteTitles
-                                ? "newSession.writeTitles.localHint"
-                                : "newSession.writeTitles.needsModel",
+                          llmIdentifies
+                            ? templateMakesTitles
+                              ? "newSession.writeTitles.llmTemplateMakes"
+                              : "newSession.writeTitles.llmHint"
+                            : templateMakesTitles
+                              ? "newSession.writeTitles.templateMakes"
+                              : agent
+                                ? "newSession.writeTitles.agentHint"
+                                : canWriteTitles
+                                  ? "newSession.writeTitles.localHint"
+                                  : "newSession.writeTitles.needsModel",
+                          { service: llmName },
                         )}
                       />
                     </div>
@@ -947,7 +1079,7 @@ export default function NewSessionDialog({
                         <label className="label">
                           {t("newSession.titleTemplate.label")}
                           <button
-                            className="ml-1 inline-flex rounded p-0.5 align-[-3px] text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                            className="ml-1 inline-flex rounded p-0.5 align-[-3px] text-icon hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                             onClick={() => {
                               onClose();
                               navigate("/settings", { state: { section: "ebay", anchor: "titles" } });
@@ -967,13 +1099,16 @@ export default function NewSessionDialog({
                       </div>
                       <div />
                       {writesTitlesOf(options) && canWriteTitles && options.titleTemplate !== USUAL_TITLE && (
-                        <p className="col-span-2 -mt-2 text-xs text-slate-500">
+                        <p className="col-span-2 -mt-2 text-xs text-faint">
                           {t(
                             agent
                               ? "newSession.titleTemplate.agentNote"
-                              : templated
-                                ? "newSession.titleTemplate.exactNote"
-                                : "newSession.titleTemplate.localNote",
+                              : llmIdentifies
+                                ? "newSession.titleTemplate.llmNote"
+                                : templated
+                                  ? "newSession.titleTemplate.exactNote"
+                                  : "newSession.titleTemplate.localNote",
+                            { service: llmName },
                           )}
                         </p>
                       )}
@@ -1020,12 +1155,12 @@ export default function NewSessionDialog({
                     <div />
                   )}
                   {prices !== "off" && (
-                    <p className="col-span-2 -mt-2 text-xs text-slate-500">{t(`newSession.priceNotes.${prices}`)}</p>
+                    <p className="col-span-2 -mt-2 text-xs text-faint">{t(`newSession.priceNotes.${prices}`)}</p>
                   )}
                   {/* The model that says which listings are the card: the one the session identifies with. */}
                   {pricesLocally && !identifiesLocally && modelField}
                   {pricesLocally && identifiesLocally && (
-                    <p className="col-span-2 -mt-2 text-xs text-slate-500">{t("newSession.sameModel")}</p>
+                    <p className="col-span-2 -mt-2 text-xs text-faint">{t("newSession.sameModel")}</p>
                   )}
                 </>
               )}
@@ -1034,15 +1169,15 @@ export default function NewSessionDialog({
                 <>
                   <div>
                     <label className="label">{t("newSession.gradeWith")}</label>
-                    <Select
-                      value={gradeEngine}
-                      onChange={(v) => set("gradeEngine", v)}
-                      options={engineOptions(false)}
-                    />
+                    <Select value={gradeEngine} onChange={(v) => set("gradeEngine", v)} options={engineOptions()} />
                   </div>
-                  {gradesLocally && !identifiesLocally && !pricesLocally ? modelField : <div />}
+                  {gradesLocally && !identifiesLocally && !pricesLocally ? modelField : llmGrades ? llmFields : <div />}
+                  {llmGrades && llmNote(t("newSession.llm.gradeNote", { service: llmName }))}
                   {gradesLocally && identifiesLocally && (
-                    <p className="col-span-2 -mt-2 text-xs text-slate-500">{t("newSession.sameModel")}</p>
+                    <p className="col-span-2 -mt-2 text-xs text-faint">{t("newSession.sameModel")}</p>
+                  )}
+                  {agentGrades && (
+                    <p className="col-span-2 -mt-2 text-xs text-faint">{t("newSession.agentGradeNote")}</p>
                   )}
                   <div>
                     <label className="label">{t("newSession.gradeWhat")}</label>
@@ -1052,13 +1187,13 @@ export default function NewSessionDialog({
                       options={gradeModeOptions()}
                     />
                   </div>
-                  {grading === "condition" || (gradesLocally && grading === "grade") ? (
+                  {grading === "condition" || (ownScale && grading === "grade") ? (
                     <div>
                       <label className="label">{t("newSession.conditionScale")}</label>
                       <Select
-                        value={conditionScale(options.conditionMode, gradesLocally)}
+                        value={conditionScale(options.conditionMode, ownScale)}
                         onChange={(v) => set("conditionMode", v)}
-                        options={gradesLocally ? localConditionOptions() : conditionOptions()}
+                        options={ownScale ? localConditionOptions() : conditionOptions()}
                       />
                     </div>
                   ) : (
@@ -1073,8 +1208,18 @@ export default function NewSessionDialog({
                     <label className="label">{t("newSession.cropWith")}</label>
                     <Select value={cropEngine} onChange={(v) => set("cropEngine", v)} options={engineOptions()} />
                   </div>
-                  {cropsLocally && !identifiesLocally && !pricesLocally && !gradesLocally ? modelField : <div />}
-                  <p className="col-span-2 -mt-2 text-xs text-slate-500">{t(`newSession.cropNotes.${cropEngine}`)}</p>
+                  {cropsLocally && !identifiesLocally && !pricesLocally && !gradesLocally ? (
+                    modelField
+                  ) : llmCrops ? (
+                    llmFields
+                  ) : (
+                    <div />
+                  )}
+                  {llmCrops ? (
+                    llmNote(t("newSession.cropNotes.llm", { service: llmName }))
+                  ) : (
+                    <p className="col-span-2 -mt-2 text-xs text-faint">{t(`newSession.cropNotes.${cropEngine}`)}</p>
+                  )}
                   {cropFields(options)}
                 </>
               )}
@@ -1082,7 +1227,7 @@ export default function NewSessionDialog({
           </div>
         )}
         {/* One text for every task an agent does in the session; it comes with the cards, after Settings' own. */}
-        {options && (agent || agentPrices || agentCrops) && (
+        {options && (agent || agentPrices || agentGrades || agentCrops) && (
           <div>
             <label className="label" htmlFor="session-agent-instructions">
               {t("newSession.agentInstructions.label")}
@@ -1095,7 +1240,7 @@ export default function NewSessionDialog({
               placeholder={t("newSession.agentInstructions.placeholder")}
               onChange={(e) => set("agentInstructions", e.target.value)}
             />
-            <p className="mt-1 text-xs text-slate-500">{t("newSession.agentInstructions.hint")}</p>
+            <p className="mt-1 text-xs text-faint">{t("newSession.agentInstructions.hint")}</p>
           </div>
         )}
         <ErrorNote>{error}</ErrorNote>
@@ -1168,10 +1313,14 @@ function localKindOptions(): SelectOption<IdMode>[] {
   return LOCAL_KINDS.map((value) => ({ value, label: labels[value] }));
 }
 
-/** A local session of sports cards reads both sides by default (the number, year and set are on the back); other
- * kinds, and the API, start with the front only. Turning the back off returns "Images per card" to `basePairing`. */
+/** The engines `withKindDefaults` is about: those that read sports cards off both sides. */
+const KIND_ENGINES: Engine[] = ["local", "llm"];
+
+/** A session of sports cards read by the local model or an LLM service reads both sides by default (the number, year
+ * and set are on the back); other kinds, and the API, start with the front only. Turning the back off returns
+ * "Images per card" to `basePairing`. */
 function withKindDefaults(o: SessionOptions, mode: IdMode, basePairing: Pairing): SessionOptions {
-  const back = o.engine === "local" && o.task === "identify" && localKind(mode) === "sport";
+  const back = KIND_ENGINES.includes(o.engine) && o.task === "identify" && mode === "sport";
   if (back === o.bothSides) return o;
   return { ...o, bothSides: back, pairing: back ? "front_back" : basePairing };
 }
@@ -1242,7 +1391,14 @@ export const TCG_GAMES = [
   "Weiss Schwarz",
   "YuGiOh!",
 ];
-const SPORTS = ["Baseball", "Basketball", "Football", "Hockey", "MMA", "Soccer"];
+export const SPORTS = ["Baseball", "Basketball", "Football", "Hockey", "MMA", "Soccer"];
+
+/** The game or sport a session tells Ximilar every card is, as the user reads it; null when it sends none (the
+ * request sends only one of its type's list, `recognition::request`). */
+export function knownGame(idMode: IdMode, subcategory: string): string | null {
+  const list = idMode === "tcg" ? TCG_GAMES : idMode === "sport" ? SPORTS : [];
+  return list.includes(subcategory) ? (GAME_LABELS[subcategory] ?? subcategory) : null;
+}
 
 const subcategoryOptions = (values: string[], any: string): SelectOption<string>[] => [
   { value: "", label: any, hint: t("newSession.subcategory.readFromCard") },
@@ -1269,9 +1425,9 @@ function KnownAttributes({
     <div className="col-span-2 space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <div>
         <div className="flex items-center gap-1.5 text-sm font-medium">
-          <Zap className="h-4 w-4 text-accent" /> {t("newSession.known.title")}
+          <Zap className="h-4 w-4 text-accent dark:text-blue-400" /> {t("newSession.known.title")}
         </div>
-        <p className="mt-0.5 text-xs text-slate-500">{t("newSession.known.intro")}</p>
+        <p className="mt-0.5 text-xs text-faint">{t("newSession.known.intro")}</p>
       </div>
       <Hinted
         label={t("newSession.known.skipDetection")}
@@ -1321,7 +1477,7 @@ function KnownAttributes({
               aria-label={t("newSession.known.alphabet")}
             />
           </div>
-          <p className="col-span-2 -mt-1 text-xs text-slate-500">
+          <p className="col-span-2 -mt-1 text-xs text-faint">
             {t("newSession.known.gameNote")}
             {TCG_GAMES.includes(options.subcategory) && !options.alphabet && (
               <span className="text-amber-700 dark:text-amber-400"> {t("newSession.known.gameNoAlphabet")}</span>
@@ -1338,7 +1494,7 @@ function KnownAttributes({
             options={sportOptions()}
             aria-label={t("newSession.known.sport")}
           />
-          <p className="mt-1 text-xs text-slate-500">{t("newSession.known.sportNote")}</p>
+          <p className="mt-1 text-xs text-faint">{t("newSession.known.sportNote")}</p>
         </div>
       )}
     </div>
@@ -1364,7 +1520,7 @@ function Hinted({
   return (
     <div className="space-y-0.5">
       <Check label={label} checked={checked} onChange={onChange} disabled={disabled} />
-      <p className="pl-6 text-xs text-slate-500">
+      <p className="pl-6 text-xs text-faint">
         {hint}
         {warning && <span className="text-amber-700 dark:text-amber-400"> {warning}</span>}
       </p>
@@ -1386,7 +1542,7 @@ function MoreOptions({ initiallyOpen, children }: { initiallyOpen: boolean; chil
       >
         <ChevronRight className={clsx("h-4 w-4 shrink-0 transition-transform", open && "rotate-90")} />
         <span className="shrink-0">{t("newSession.more.label")}</span>
-        {!open && <span className="min-w-0 truncate font-normal text-slate-400">{t("newSession.more.summary")}</span>}
+        {!open && <span className="min-w-0 truncate font-normal text-faint">{t("newSession.more.summary")}</span>}
       </button>
       {open && <div className="grid grid-cols-2 gap-4">{children}</div>}
     </div>
@@ -1409,7 +1565,7 @@ function usesMoreOptions(o: SessionOptions): boolean {
 
 /** Roughly what analysing the folder costs: a call per card to identify it with Ximilar, one more to grade it there
  * and one more for Ximilar to crop it; Cards Cloud bills one per stored image and one for the session. Local,
- * agent and eBay stages cost no API calls. */
+ * agent and eBay stages cost no API calls; what an LLM service's tokens come to isn't known before. */
 function costOf(o: SessionOptions, images: number): string {
   const cards = o.pairing === "front_back" ? Math.ceil(images / 2) : images;
   const identifies = o.task === "identify";
@@ -1418,7 +1574,12 @@ function costOf(o: SessionOptions, images: number): string {
   const graded = gradingOf(o) !== "off" && gradeEngineOf(o) === "ximilar" ? cards : 0;
   const sync = identifies && o.syncRemote ? cards + 1 : 0;
   const calls = (byXimilar ? cards : 0) + graded + crops + sync;
+  if (usesLlm(o)) {
+    const service = LLM_NAMES[o.llmService ?? "openai"];
+    return calls ? t("newSession.cost.callsLlm", { count: calls, service }) : t("newSession.cost.llm", { service });
+  }
   if (!calls) {
+    if (gradedByAgent(o) && !identifies) return t("newSession.cost.agentGrade");
     if (!identifies) return t(gradingOf(o) !== "off" ? "newSession.cost.localGrade" : "newSession.cost.none");
     return t(o.engine === "agent" ? "newSession.cost.agent" : "newSession.cost.local");
   }
@@ -1451,7 +1612,7 @@ function BothSides({
           // The back has to be paired with its front first.
           onChange={(v) => onChange({ bothSides: v, ...(v && !csv ? { pairing: "front_back" } : {}) })}
         />
-        <p className="pl-6 text-xs text-slate-500">
+        <p className="pl-6 text-xs text-faint">
           {csv
             ? t("newSession.bothSides.csv")
             : rich(t("newSession.bothSides.paired"), { code: (s) => <code>{s}</code> })}{" "}
@@ -1472,7 +1633,7 @@ function BothSides({
             checked={options.magicAi}
             onChange={(v) => onChange({ magicAi: v })}
           />
-          <p className="pl-6 text-xs text-slate-500">
+          <p className="pl-6 text-xs text-faint">
             {t("newSession.bothSides.magicAiHint")}
             {options.magicAi && !sport && (
               <span className="text-amber-700 dark:text-amber-400"> {t("newSession.bothSides.magicAiSportOnly")}</span>
@@ -1481,7 +1642,7 @@ function BothSides({
         </div>
       )}
       {idMode === "auto" && !custom && (options.bothSides || options.magicAi) && (
-        <p className="text-xs text-slate-500">{t("newSession.bothSides.autoNote")}</p>
+        <p className="text-xs text-faint">{t("newSession.bothSides.autoNote")}</p>
       )}
       <div>
         <label className="label">{t("newSession.bothSides.customEndpoint")}</label>
@@ -1492,7 +1653,7 @@ function BothSides({
           placeholder="collectibles/v2/…"
           spellCheck={false}
         />
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-faint">
           {idMode === "auto"
             ? t("newSession.bothSides.customEndpointHintAuto")
             : t("newSession.bothSides.customEndpointHint", { type: idModeLabels()[idMode] })}
@@ -1555,14 +1716,14 @@ export function cropFormatOptions(by: Engine = "ximilar"): SelectOption<CropForm
   ];
 }
 
-/** `agent`: whether an AI agent can do the task. It identifies cards and finds them in their pictures; it never
- * grades. */
-export function engineOptions(agent = true): SelectOption<Engine>[] {
+/** What can do a task of a session: identifying, grading and cropping have the same four. */
+export function engineOptions(): SelectOption<Engine>[] {
   const labels = engineLabels();
   return [
     { value: "ximilar", label: labels.ximilar, icon: Cloud },
     { value: "local", label: labels.local, icon: Cpu },
-    ...(agent ? [{ value: "agent" as const, label: labels.agent, icon: Bot, hint: t("newSession.agentHint") }] : []),
+    { value: "llm", label: labels.llm, icon: Sparkles, hint: t("newSession.llm.hint") },
+    { value: "agent", label: labels.agent, icon: Bot, hint: t("newSession.agentHint") },
   ];
 }
 
@@ -1573,7 +1734,8 @@ export function dpiOptions(): SelectOption<string>[] {
   ];
 }
 
-/** Condition scales; the local model knows all but Ximilar's own (`local::grade::SCALES`). */
+/** Condition scales; the local model, an LLM service and an AI agent use all but Ximilar's own
+ * (`local::grade::SCALES`). */
 export function conditionOptions(): SelectOption<string>[] {
   return [
     { value: "tcgplayer", label: "TCGplayer" },
@@ -1589,10 +1751,11 @@ export function localConditionOptions(): SelectOption<string>[] {
 
 const CONDITION_SCALES = ["tcgplayer", "cardmarket", "ebay_tcg", "ebay_sport", "ximilar"];
 
-/** The scale shown for a session's mode, as the backend reads it (`local::grade::scale`). */
-export function conditionScale(mode: string, local: boolean): string {
-  if (mode === "ebay") return local ? "ebay_sport" : "ebay_tcg";
-  if (local && (mode === "ximilar" || !CONDITION_SCALES.includes(mode))) return "tcgplayer";
+/** The scale shown for a session's mode, as the backend reads it (`local::grade::scale`); `own`: graded by the local
+ * model, an LLM service or an AI agent, on Cardloader's scales. */
+export function conditionScale(mode: string, own: boolean): string {
+  if (mode === "ebay") return own ? "ebay_sport" : "ebay_tcg";
+  if (own && (mode === "ximilar" || !CONDITION_SCALES.includes(mode))) return "tcgplayer";
   return CONDITION_SCALES.includes(mode) ? mode : "ebay_tcg";
 }
 
@@ -1678,7 +1841,7 @@ function ContinueRemote({
         placeholder={t("newSession.remote.placeholder")}
         spellCheck={false}
       />
-      <p className={clsx("mt-1 text-xs", shown && !shown.ok ? "text-red-600" : "text-slate-500")}>
+      <p className={clsx("mt-1 text-xs", shown && !shown.ok ? "text-red-600 dark:text-red-400" : "text-faint")}>
         {value.trim() && !id
           ? t("newSession.remote.paste")
           : shown
@@ -1714,7 +1877,7 @@ function CsvSummary({ preview: p }: { preview: CsvPreview }) {
           </span>
         )}
       </p>
-      <p className="mt-1 text-slate-500">{t("newSession.csv.columns", { columns: p.columns.join(", ") })}</p>
+      <p className="mt-1 text-faint">{t("newSession.csv.columns", { columns: p.columns.join(", ") })}</p>
     </div>
   );
 }

@@ -3,9 +3,11 @@
 export default {
   nav: {
     home: "Home",
+    chat: "Chat",
     sessions: "Sessions",
     cards: "Cards",
     settings: "Settings",
+    marketplaces: "Marketplaces",
   },
   unsavedSettings: "Unsaved settings",
   poweredBy: "Powered by Ximilar",

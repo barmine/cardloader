@@ -76,6 +76,7 @@ const messages: Messages<typeof en> = {
     status: "Stato",
     copies: "Hai {count} copie di questa carta (stesso nome, set e numero)",
     synced: "Sincronizzata",
+    resize: "{column}: trascina per cambiare la larghezza, doppio clic per la larghezza abituale",
     sort: "Ordina",
     certificate: "certificato {number}",
     ebayRange: "eBay",
@@ -83,6 +84,11 @@ const messages: Messages<typeof en> = {
       one: "{count} inserzione su eBay · media {average} · mediana {median}",
       other: "{count} inserzioni su eBay · media {average} · mediana {median}",
     },
+  },
+  ximilarApp: {
+    view: "Vedi nella Ximilar App",
+    viewTitle: "Vedi nella Ximilar App – le modifiche fatte lì non tornano",
+    cardsCloud: "Cards Cloud nella Ximilar App",
   },
 };
 export default messages;

@@ -14,6 +14,7 @@ import {
   Tag,
 } from "lucide-react";
 import { useT, type Key } from "../i18n";
+import Tip from "./Tip";
 import type { ItemStatus, SessionStatus, Stage } from "../lib/api";
 
 const STYLES: Record<string, string> = {
@@ -23,7 +24,7 @@ const STYLES: Record<string, string> = {
   stopped: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
   completed: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
   failed: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
-  queued: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400",
+  queued: "bg-slate-100 text-faint dark:bg-slate-800",
   recognizing: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
   grading: "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
   done: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
@@ -76,10 +77,7 @@ export default function StatusChip({
       : `status.session.${status as SessionStatus | "live" | "closed"}`;
   return (
     <span
-      className={clsx(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
-        STYLES[status],
-      )}
+      className={clsx("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium", STYLES[status])}
     >
       {Icon && <Icon className={clsx("h-3 w-3", spin && "animate-spin")} />}
       {t(label)}
@@ -89,16 +87,16 @@ export default function StatusChip({
 
 export function ConfidenceChip({ value }: { value: string | null }) {
   const t = useT();
-  if (!value) return <span className="text-slate-400">—</span>;
-  // Neither has a match score: a neutral chip says who read the card.
-  if (value === "local" || value === "agent")
+  if (!value) return <span className="text-faint">—</span>;
+  // None of them has a match score: a neutral chip says who read the card.
+  if (value === "local" || value === "agent" || value === "llm")
     return (
-      <span
-        className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-        title={t(value === "local" ? "status.confidence.localTitle" : "status.confidence.agentTitle")}
+      <Tip
+        className="rounded bg-slate-100 px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+        text={t(`status.confidence.${value}Title`)}
       >
-        {t(value === "local" ? "status.confidence.local" : "status.confidence.agent")}
-      </span>
+        {t(`status.confidence.${value}`)}
+      </Tip>
     );
   const style =
     value === "high"
@@ -107,30 +105,40 @@ export function ConfidenceChip({ value }: { value: string | null }) {
         ? "text-amber-700 bg-amber-50 dark:bg-amber-950 dark:text-amber-300"
         : "text-red-700 bg-red-50 dark:bg-red-950 dark:text-red-300";
   const label = value === "high" || value === "medium" || value === "low" ? t(`status.confidence.${value}`) : value;
-  return <span className={clsx("rounded px-1.5 py-0.5 text-[11px] font-medium capitalize", style)}>{label}</span>;
+  return <span className={clsx("rounded px-1.5 py-0.5 text-2xs font-medium capitalize", style)}>{label}</span>;
+}
+
+/** The tokens an LLM service processed for a card or a session; its tip says how many were read and written. */
+export function Tokens({ input, output, className }: { input: number; output: number; className?: string }) {
+  const t = useT();
+  return (
+    <Tip text={t("session.progress.tokensTitle", { input, output })} className={className}>
+      {t("session.progress.tokens", { count: input + output })}
+    </Tip>
+  );
 }
 
 export function PickedChip() {
   const t = useT();
   return (
-    <span
-      className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-accent dark:bg-accent/25 dark:text-blue-300"
-      title={t("status.pickedTitle")}
+    <Tip
+      className="rounded bg-accent/10 px-1.5 py-0.5 text-2xs font-medium text-accent dark:bg-accent/25 dark:text-blue-300"
+      text={t("status.pickedTitle")}
     >
       {t("status.picked")}
-    </span>
+    </Tip>
   );
 }
 
 export function EditedChip() {
   const t = useT();
   return (
-    <span
-      className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-accent dark:bg-accent/25 dark:text-blue-300"
-      title={t("status.editedTitle")}
+    <Tip
+      className="rounded bg-accent/10 px-1.5 py-0.5 text-2xs font-medium text-accent dark:bg-accent/25 dark:text-blue-300"
+      text={t("status.editedTitle")}
     >
       {t("status.edited")}
-    </span>
+    </Tip>
   );
 }
 
@@ -138,21 +146,21 @@ export function EditedChip() {
 export function ReviewMark() {
   const t = useT();
   return (
-    <span className="shrink-0" title={t("status.toReviewTitle")} aria-label={t("status.toReview")}>
-      <CircleQuestionMark className="h-[18px] w-[18px] text-orange-500" strokeWidth={2.5} />
-    </span>
+    <Tip className="shrink-0" text={t("status.toReviewTitle")} aria-label={t("status.toReview")}>
+      <CircleQuestionMark className="h-[18px] w-[18px] text-orange-600 dark:text-orange-500" strokeWidth={2.5} />
+    </Tip>
   );
 }
 
 export function ReviewChip() {
   const t = useT();
   return (
-    <span
-      className="inline-flex items-center gap-1 rounded bg-orange-50 px-1.5 py-0.5 text-[11px] font-medium text-orange-700 dark:bg-orange-950 dark:text-orange-300"
-      title={t("status.toReviewChipTitle")}
+    <Tip
+      className="inline-flex items-center gap-1 rounded bg-orange-50 px-1.5 py-0.5 text-2xs font-medium text-orange-700 dark:bg-orange-950 dark:text-orange-300"
+      text={t("status.toReviewChipTitle")}
     >
       <CircleQuestionMark className="h-3 w-3" /> {t("status.toReview")}
-    </span>
+    </Tip>
   );
 }
 
@@ -160,9 +168,9 @@ export function ReviewChip() {
 export function AcceptedMark() {
   const t = useT();
   return (
-    <span className="shrink-0" title={t("status.acceptedTitle")} aria-label={t("status.accepted")}>
+    <Tip className="shrink-0" text={t("status.acceptedTitle")} aria-label={t("status.accepted")}>
       <CircleCheck className="h-[18px] w-[18px] text-emerald-600 dark:text-emerald-400" strokeWidth={2.5} />
-    </span>
+    </Tip>
   );
 }
 
@@ -171,32 +179,32 @@ export function AgentMark({ note }: { note?: string }) {
   const t = useT();
   const title = note ? t("status.agentReviewedNote", { note }) : t("status.agentReviewed");
   return (
-    <span className="shrink-0" title={title} aria-label={t("status.reviewedByAi")}>
+    <Tip className="shrink-0" text={title} aria-label={t("status.reviewedByAi")}>
       <Bot className="h-[18px] w-[18px] text-indigo-500 dark:text-indigo-400" strokeWidth={2.25} />
-    </span>
+    </Tip>
   );
 }
 
 export function AgentChip({ note }: { note?: string }) {
   const t = useT();
   return (
-    <span
-      className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
-      title={note ? t("status.agentReviewedNote", { note }) : t("status.agentReviewed")}
+    <Tip
+      className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-2xs font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+      text={note ? t("status.agentReviewedNote", { note }) : t("status.agentReviewed")}
     >
       <Bot className="h-3 w-3" /> {t("status.ai")}
-    </span>
+    </Tip>
   );
 }
 
 export function AcceptedChip() {
   const t = useT();
   return (
-    <span
-      className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-      title={t("status.acceptedTitle")}
+    <Tip
+      className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-2xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+      text={t("status.acceptedTitle")}
     >
       <CircleCheck className="h-3 w-3" /> {t("status.accepted")}
-    </span>
+    </Tip>
   );
 }

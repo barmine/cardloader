@@ -8,7 +8,11 @@ import { useI18n } from "./i18n";
 import { api } from "./lib/api";
 import { useUpdate } from "./lib/update";
 import CardsPage from "./pages/CardsPage";
+import ChatPage from "./pages/ChatPage";
+import CollectionsPage from "./pages/CollectionsPage";
 import DashboardPage from "./pages/DashboardPage";
+import MarketplacesPage from "./pages/MarketplacesPage";
+import PickListPage from "./pages/PickListPage";
 import RemoteSessionPage from "./pages/RemoteSessionPage";
 import SessionPage from "./pages/SessionPage";
 import SessionsPage from "./pages/SessionsPage";
@@ -29,16 +33,21 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <div className="flex h-full overflow-hidden print:block print:h-auto print:overflow-visible">
       <Sidebar />
       {/* Keyed: pages load their settings again after a setup, and build their texts again in a new language. */}
-      <main key={`${finished}-${language}`} className="min-w-0 flex-1 overflow-hidden">
+      <main key={`${finished}-${language}`} className="min-w-0 flex-1 overflow-hidden print:overflow-visible">
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/sessions" element={<SessionsPage />} />
           <Route path="/sessions/:id" element={<SessionPage />} />
           <Route path="/remote/:id" element={<RemoteSessionPage />} />
+          <Route path="/chat" element={<ChatPage />} />
+          <Route path="/chat/:id" element={<ChatPage />} />
           <Route path="/cards" element={<CardsPage />} />
+          <Route path="/marketplaces" element={<MarketplacesPage />} />
+          <Route path="/collections" element={<CollectionsPage />} />
+          <Route path="/picklist" element={<PickListPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

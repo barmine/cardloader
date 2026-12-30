@@ -75,6 +75,7 @@ export default {
     status: "Status",
     copies: "You have {count} of this card (same name, set and number)",
     synced: "Synced",
+    resize: "{column}: drag to change the width, double-click for the usual width",
     sort: "Sort",
     certificate: "certificate {number}",
     ebayRange: "eBay",
@@ -82,5 +83,10 @@ export default {
       one: "{count} listing on eBay · average {average} · median {median}",
       other: "{count} listings on eBay · average {average} · median {median}",
     },
+  },
+  ximilarApp: {
+    view: "View in Ximilar App",
+    viewTitle: "View in the Ximilar App – changes made there don’t come back",
+    cardsCloud: "Cards Cloud in Ximilar App",
   },
 };

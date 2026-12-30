@@ -6,7 +6,7 @@ import { Percent } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { rich, t as translate, useT } from "../i18n";
 import type { CardCondition, EbayPreview } from "../lib/api";
-import { fileUrl, parseAmount } from "../lib/format";
+import { currencySymbol, fileUrl, parseAmount } from "../lib/format";
 import { Check } from "./NewSessionDialog";
 import type { SelectOption } from "./Select";
 import { CustomTitleMark, leftOutText, TitleCount } from "./TitleParts";
@@ -51,6 +51,7 @@ export default function PricedCards({
   badge,
   verb,
   showPrices = true,
+  currency = "USD",
 }: {
   cards: EbayPreview[];
   chosen: Set<number>;
@@ -64,6 +65,8 @@ export default function PricedCards({
   /** What happens to the chosen cards. */
   verb: "listed" | "exported";
   showPrices?: boolean;
+  /** The prices' currency: the marketplace's. */
+  currency?: string;
 }) {
   const t = useT();
   const [adjusting, setAdjusting] = useState(false);
@@ -77,7 +80,7 @@ export default function PricedCards({
   };
   return (
     <div className="rounded-md border border-slate-200 dark:border-slate-800">
-      <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-faint dark:border-slate-800 dark:bg-slate-900">
         <Check
           label={
             all
@@ -92,16 +95,20 @@ export default function PricedCards({
         <span className="flex-1" />
         {showPrices && (
           <button
-            className={clsx("flex items-center gap-1 text-accent hover:underline", adjusting && "font-medium")}
+            className={clsx(
+              "flex items-center gap-1 text-accent dark:text-blue-400 hover:underline",
+              adjusting && "font-medium",
+            )}
             onClick={() => setAdjusting(!adjusting)}
           >
             <Percent className="h-3 w-3" /> {t("market.priced.adjustPrices")}
           </button>
         )}
-        {showPrices && <span className="w-28 text-right">{t("market.priced.priceUsd")}</span>}
+        {showPrices && <span className="w-28 text-right">{t("market.priced.priceIn", { currency })}</span>}
       </div>
       {showPrices && adjusting && (
         <AdjustPrices
+          currency={currency}
           onApply={(percent, ninetyNine, min) => {
             const next = { ...prices };
             for (const c of cards)
@@ -124,6 +131,7 @@ export default function PricedCards({
             note={note(c)}
             badge={badge?.(c)}
             showPrice={showPrices}
+            currency={currency}
           />
         ))}
       </ul>
@@ -132,7 +140,13 @@ export default function PricedCards({
 }
 
 /** Sets the chosen cards' prices from their market price at once. */
-function AdjustPrices({ onApply }: { onApply: (percent: number, ninetyNine: boolean, min: number) => void }) {
+function AdjustPrices({
+  currency,
+  onApply,
+}: {
+  currency: string;
+  onApply: (percent: number, ninetyNine: boolean, min: number) => void;
+}) {
   const t = useT();
   const [percent, setPercent] = useState("100");
   const [ninetyNine, setNinetyNine] = useState(true);
@@ -157,7 +171,7 @@ function AdjustPrices({ onApply }: { onApply: (percent: number, ninetyNine: bool
       </label>
       <Check label={t("market.priced.endIn99")} checked={ninetyNine} onChange={setNinetyNine} />
       <label className="flex items-center gap-1.5">
-        {rich(t("market.priced.atLeast"), {
+        {rich(t("market.priced.atLeast", { currency: currencySymbol(currency) }), {
           field: () => (
             <input
               className="input w-16 py-0.5 text-right tabular-nums"
@@ -191,9 +205,11 @@ function CardRow({
   note,
   badge,
   showPrice,
+  currency,
 }: {
   card: EbayPreview;
   showPrice: boolean;
+  currency: string;
   enabled: boolean;
   chosen: boolean;
   onChoose: (on: boolean) => void;
@@ -204,6 +220,7 @@ function CardRow({
 }) {
   const t = useT();
   const bad = showPrice && chosen && parsePrice(value) == null;
+  const symbol = currencySymbol(currency);
   return (
     <li className={clsx("flex items-center gap-3 px-3 py-2", !enabled && "opacity-60")}>
       <input
@@ -221,7 +238,7 @@ function CardRow({
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-xs text-slate-400 tabular-nums">{c.seq}</span>
+          <span className="text-xs text-faint tabular-nums">{c.seq}</span>
           <span
             className="truncate text-sm font-medium"
             title={[c.title, leftOutText(c.leftOut)].filter(Boolean).join("\n")}
@@ -232,12 +249,18 @@ function CardRow({
           {c.title && !c.problem && <TitleCount text={c.title} />}
           {badge}
         </div>
-        <div className="truncate text-xs text-slate-500">{note}</div>
+        <div className="truncate text-xs text-faint">{note}</div>
       </div>
       <div className={clsx("relative w-28 shrink-0", !showPrice && "hidden")}>
-        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-slate-400">$</span>
+        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-faint">
+          {symbol}
+        </span>
         <input
-          className={clsx("input pl-6 text-right tabular-nums", bad && "border-red-400 ring-1 ring-red-300")}
+          className={clsx(
+            "input text-right tabular-nums",
+            symbol.length > 1 ? "pl-11" : "pl-6",
+            bad && "border-red-400 ring-1 ring-red-300",
+          )}
           inputMode="decimal"
           value={value}
           placeholder={t("market.priced.price")}

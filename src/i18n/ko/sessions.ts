@@ -76,10 +76,16 @@ const messages: Messages<typeof en> = {
     status: "상태",
     copies: "이 카드를 {count}장 갖고 있습니다(이름, 세트, 번호가 같음)",
     synced: "동기화됨",
+    resize: "{column}: 드래그하여 너비 변경, 두 번 클릭하면 기본 너비",
     sort: "정렬",
     certificate: "인증서 {number}",
     ebayRange: "eBay",
     ebayRangeTitle: { other: "eBay에 {count}건 · 평균 {average} · 중앙값 {median}" },
+  },
+  ximilarApp: {
+    view: "Ximilar App에서 보기",
+    viewTitle: "Ximilar App에서 보기(그곳의 변경 내용은 돌아오지 않음)",
+    cardsCloud: "Ximilar App의 Cards Cloud",
   },
 };
 export default messages;

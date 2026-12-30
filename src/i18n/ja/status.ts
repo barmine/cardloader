@@ -29,6 +29,8 @@ const messages: Messages<typeof en> = {
     localTitle: "このパソコンのローカルモデルで読み取り：一致スコアなし",
     agent: "AIエージェント",
     agentTitle: "AIエージェントがカードの画像から識別：一致スコアなし",
+    llm: "LLM",
+    llmTitle: "LLMサービスがカードの画像から読み取り：一致スコアなし",
   },
   picked: "選択済み",
   pickedTitle: "候補からこの一致を選択しました",
@@ -47,6 +49,7 @@ const messages: Messages<typeof en> = {
     ximilar: "Ximilar API",
     local: "ローカルモデル",
     agent: "AIエージェント（MCP）",
+    llm: "LLMサービス（API）",
   },
   idMode: {
     auto: "自動判別",
@@ -54,6 +57,13 @@ const messages: Messages<typeof en> = {
     sport: "スポーツカード",
     comics: "コミック",
     slab: "鑑定済みスラブ",
+  },
+  idModeShort: {
+    auto: "自動",
+    tcg: "TCG",
+    sport: "スポーツ",
+    comics: "コミック",
+    slab: "スラブ",
   },
   grading: {
     off: "オフ",

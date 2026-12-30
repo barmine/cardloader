@@ -15,7 +15,7 @@ const messages: Messages<typeof en> = {
   upload: "アップロード",
   uploadTitle: "このセッションをXimilar Cards Cloudにアップロード",
   publishOnEbay: "eBayで公開",
-  publishOnEbayTitle: "下書きを公開します：eBayに出品されます",
+  publishOnEbayTitle: "準備した出品を公開します：今すぐ、または指定した日時にeBayに出品されます",
   sellMenu: "カードを出品またはエクスポート",
   sellExport: "出品 / エクスポート",
   sessionActions: "セッションの操作",
@@ -32,6 +32,8 @@ const messages: Messages<typeof en> = {
     cropping: "{count}件切り抜き中",
     pricing: "{count}件価格調査中",
     waitingForAgent: "{count}件がAIエージェント待ち",
+    tokens: { other: "{count}トークン" },
+    tokensTitle: "これらのカードのためにLLMサービスが処理したトークン：読み取り{input}（質問と画像）、書き出し{output}",
   },
   cloud: {
     notSynced: "Cards Cloud：未同期",
@@ -90,7 +92,24 @@ const messages: Messages<typeof en> = {
     title: "eBayで公開しますか？",
     confirm: { other: "{count}件の出品を公開" },
     text: {
-      other: "{count}件の下書きが、作成時の価格でeBayに出品されます。出品時または販売時にeBayの手数料がかかります。",
+      other: "{count}件の出品が、準備時の価格でeBayに出品されます。出品時または販売時にeBayの手数料がかかります。",
+    },
+    later: "あとで公開する",
+    date: "日付",
+    time: "時刻",
+    laterHint:
+      "それまでeBayは出品を購入者に表示せず、時刻になると自動で開始します。開始は最大3週間先まで指定できます。それまでに出品を変更するには、ここでもう一度準備してください。アプリで作成した出品はeBayのサイトでは編集できません。",
+    schedule: { other: "{count}件の出品を予約" },
+    tooSoon: "5分以上先の日時を選んでください。",
+    tooLate: "eBayで予約できるのは最大3週間先までです。",
+    move: {
+      title: {
+        other: "公開日時を変更",
+      },
+      text: {
+        other: "{count}件の出品が新しい日時にeBayで公開されます。それまで購入者には表示されません。",
+      },
+      confirm: "開始日時を変更",
     },
   },
   deleteCards: {
@@ -121,16 +140,18 @@ const messages: Messages<typeof en> = {
   },
   ebay: {
     job: {
-      drafts: "下書きを作成中",
+      drafts: "出品を準備中",
       publish: "公開中",
       refresh: "出品を確認中",
       remove: "削除中",
       working: "処理中",
+      update: "出品を更新中",
     },
     running: "eBay：{job}…",
     runningProgress: "eBay：{job} {done}/{total}…",
     status: "eBay：{status}",
-    drafts: { other: "下書き{count}件" },
+    drafts: { other: "未公開{count}件" },
+    scheduled: { other: "予約済み{count}件" },
     listed: "出品中{count}件",
     sold: "販売済み{count}件",
     nothingListed: "出品なし",
@@ -230,17 +251,37 @@ const messages: Messages<typeof en> = {
   agentPrompt: {
     identify: "MCP経由でCardloaderのセッション {name}（ID {id}）のカードを、待っているカードがなくなるまで識別して",
     price: "MCP経由でCardloaderのセッション {name}（ID {id}）のカードに、待っているカードがなくなるまで価格を付けて",
+    grade:
+      "MCP経由でCardloaderのセッション {name}（ID {id}）のカードを、待っているカードがなくなるまでグレーディングして",
     crop: "MCP経由でCardloaderのセッション {name}（ID {id}）のカードを、待っているカードがなくなるまで切り抜いて",
     identifyPrice:
       "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで識別と価格付けをして",
+    identifyGrade:
+      "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで識別とグレーディングをして",
     identifyCrop:
       "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで識別と切り抜きをして",
+    priceGrade:
+      "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで価格付けとグレーディングをして",
     priceCrop:
       "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで価格付けと切り抜きをして",
+    gradeCrop:
+      "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまでグレーディングと切り抜きをして",
+    identifyPriceGrade:
+      "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで識別・価格付け・グレーディングをして",
     identifyPriceCrop:
       "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで識別・価格付け・切り抜きをして",
+    identifyGradeCrop:
+      "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで識別・グレーディング・切り抜きをして",
+    priceGradeCrop:
+      "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで価格付け・グレーディング・切り抜きをして",
+    identifyPriceGradeCrop:
+      "MCP経由でCardloaderのセッション {name}（ID {id}）のカードについて、待っているカードがなくなるまで識別・価格付け・グレーディング・切り抜きをして",
     withTitles: "{prompt}。各カードの出品タイトルも書いて",
     copy: "プロンプトをコピー",
+  },
+  agentGrading: {
+    other:
+      "<b>{count}枚のカード</b>がAIエージェントによるグレーディングを待っています。Claudeなどで「{prompt}」と頼んでください。",
   },
   agentCropping: {
     other:

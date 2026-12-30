@@ -15,7 +15,7 @@ const messages: Messages<typeof en> = {
   upload: "Subir",
   uploadTitle: "Subir esta sesión a Ximilar Cards Cloud",
   publishOnEbay: "Publicar en eBay",
-  publishOnEbayTitle: "Publicar los borradores: pasan a estar activos en eBay",
+  publishOnEbayTitle: "Publicar los anuncios preparados: pasan a estar activos en eBay, ahora o cuando elijas",
   sellMenu: "Anunciar o exportar las cartas",
   sellExport: "Vender / Exportar",
   sessionActions: "Acciones de la sesión",
@@ -32,6 +32,9 @@ const messages: Messages<typeof en> = {
     cropping: "{count} recortando",
     pricing: "{count} tasando",
     waitingForAgent: "{count} esperando al agente de IA",
+    tokens: { one: "{count} token", other: "{count} tokens" },
+    tokensTitle:
+      "Tokens que el servicio LLM procesó para estas cartas: {input} leídos (preguntas e imágenes), {output} escritos",
   },
   cloud: {
     notSynced: "Cards Cloud: sin sincronizar",
@@ -90,9 +93,29 @@ const messages: Messages<typeof en> = {
     title: "¿Publicar en eBay?",
     confirm: { one: "Publicar {count} anuncio", other: "Publicar {count} anuncios" },
     text: {
-      one: "El borrador pasa a estar activo en eBay al precio con el que se creó. Las comisiones de eBay se aplican al publicarlo o venderlo.",
+      one: "El anuncio pasa a estar activo en eBay al precio con el que se preparó. Las comisiones de eBay se aplican al publicarlo o venderlo.",
       other:
-        "{count} borradores pasan a estar activos en eBay a los precios con los que se crearon. Las comisiones de eBay se aplican al publicarlos o venderlos.",
+        "{count} anuncios pasan a estar activos en eBay a los precios con los que se prepararon. Las comisiones de eBay se aplican al publicarlos o venderlos.",
+    },
+    later: "Activar más tarde",
+    date: "Fecha",
+    time: "Hora",
+    laterHint:
+      "eBay no muestra el anuncio a los compradores hasta entonces y lo inicia por sí solo. El inicio puede ser dentro de 3 semanas como máximo. Para cambiar el anuncio antes, prepáralo de nuevo aquí: eBay no deja editar en su sitio un anuncio creado desde una aplicación.",
+    schedule: { one: "Programar {count} anuncio", other: "Programar {count} anuncios" },
+    tooSoon: "Elige una hora al menos 5 minutos posterior a la actual.",
+    tooLate: "eBay programa un anuncio con 3 semanas de antelación como máximo.",
+    move: {
+      title: {
+        one: "Cambiar cuándo se activa",
+        other: "Cambiar cuándo se activan",
+      },
+      text: {
+        one: "El anuncio pasa a estar activo en eBay a la nueva hora. Hasta entonces los compradores no lo ven.",
+        other:
+          "{count} anuncios pasan a estar activos en eBay a la nueva hora. Hasta entonces los compradores no los ven.",
+      },
+      confirm: "Cambiar inicio",
     },
   },
   deleteCards: {
@@ -124,16 +147,18 @@ const messages: Messages<typeof en> = {
   },
   ebay: {
     job: {
-      drafts: "creando borradores",
+      drafts: "preparando anuncios",
       publish: "publicando",
       refresh: "comprobando anuncios",
       remove: "quitando",
       working: "trabajando",
+      update: "actualizando anuncios",
     },
     running: "eBay: {job}…",
     runningProgress: "eBay: {job} {done}/{total}…",
     status: "eBay: {status}",
-    drafts: { one: "{count} borrador", other: "{count} borradores" },
+    drafts: { one: "{count} sin publicar", other: "{count} sin publicar" },
+    scheduled: { one: "{count} programada", other: "{count} programadas" },
     listed: "{count} publicadas",
     sold: "{count} vendidas",
     nothingListed: "nada publicado",
@@ -244,17 +269,37 @@ const messages: Messages<typeof en> = {
       "Identifica las cartas de la sesión {name} (id {id}) de Cardloader vía MCP, y sigue hasta que ninguna carta te espere.",
     price:
       "Pon precio a las cartas de la sesión {name} (id {id}) de Cardloader vía MCP, y sigue hasta que ninguna carta te espere.",
+    grade:
+      "Grada las cartas de la sesión {name} (id {id}) de Cardloader vía MCP, y sigue hasta que ninguna carta te espere.",
     crop: "Recorta las cartas de la sesión {name} (id {id}) de Cardloader vía MCP, y sigue hasta que ninguna carta te espere.",
     identifyPrice:
       "Identifica las cartas de la sesión {name} (id {id}) de Cardloader y ponles precio vía MCP, y sigue hasta que ninguna carta te espere.",
+    identifyGrade:
+      "Identifica y grada las cartas de la sesión {name} (id {id}) de Cardloader vía MCP, y sigue hasta que ninguna carta te espere.",
     identifyCrop:
       "Identifica y recorta las cartas de la sesión {name} (id {id}) de Cardloader vía MCP, y sigue hasta que ninguna carta te espere.",
+    priceGrade:
+      "Pon precio a las cartas de la sesión {name} (id {id}) de Cardloader y grádalas vía MCP, y sigue hasta que ninguna carta te espere.",
     priceCrop:
       "Pon precio a las cartas de la sesión {name} (id {id}) de Cardloader y recórtalas vía MCP, y sigue hasta que ninguna carta te espere.",
+    gradeCrop:
+      "Grada y recorta las cartas de la sesión {name} (id {id}) de Cardloader vía MCP, y sigue hasta que ninguna carta te espere.",
+    identifyPriceGrade:
+      "Identifica las cartas de la sesión {name} (id {id}) de Cardloader, ponles precio y grádalas vía MCP, y sigue hasta que ninguna carta te espere.",
     identifyPriceCrop:
       "Identifica las cartas de la sesión {name} (id {id}) de Cardloader, ponles precio y recórtalas vía MCP, y sigue hasta que ninguna carta te espere.",
+    identifyGradeCrop:
+      "Identifica, grada y recorta las cartas de la sesión {name} (id {id}) de Cardloader vía MCP, y sigue hasta que ninguna carta te espere.",
+    priceGradeCrop:
+      "Pon precio a las cartas de la sesión {name} (id {id}) de Cardloader, grádalas y recórtalas vía MCP, y sigue hasta que ninguna carta te espere.",
+    identifyPriceGradeCrop:
+      "Identifica las cartas de la sesión {name} (id {id}) de Cardloader, ponles precio, grádalas y recórtalas vía MCP, y sigue hasta que ninguna carta te espere.",
     withTitles: "{prompt} Escribe también el título del anuncio de cada carta.",
     copy: "Copiar el prompt",
+  },
+  agentGrading: {
+    one: "<b>{count} carta</b> espera a que tu agente de IA la grade. Pídele, p. ej. en Claude: «{prompt}»",
+    other: "<b>{count} cartas</b> esperan a que tu agente de IA las grade. Pídele, p. ej. en Claude: «{prompt}»",
   },
   agentCropping: {
     one: "<b>{count} carta</b> espera a que tu agente de IA encuentre sus esquinas. Pídele, p. ej. en Claude: «{prompt}»",

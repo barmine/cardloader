@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::{csv_line, graded_condition, slabbed, tcgplayer_product, PricedItem, Skipped};
 use crate::ebay::listing::{self, Kind, Preview};
+use crate::ebay::sites::US;
 use crate::model::{CardCondition, ItemDetail, ItemSummary};
 
 pub const HEADER: &[&str] = &[
@@ -99,7 +100,13 @@ pub fn preview(item: &ItemSummary, grading: Option<&Value>) -> Preview {
             .usd_price()
             .filter(|p| p.is_finite() && *p > 0.0)
             .map(|p| ((p * 100.0).round() / 100.0).max(0.01)),
+        specifics: Vec::new(),
+        site: US.id.into(),
+        currency: "USD".into(),
+        sku: String::new(),
         ebay: None,
+        changed: false,
+        ungraded: None,
         problem: problem(item),
     }
 }

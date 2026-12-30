@@ -40,10 +40,38 @@ str_enum!(
 );
 
 str_enum!(
-    /// What identifies the cards: the Ximilar API, a vision language model on this computer, or an AI agent connected
-    /// over MCP that reads each card's pictures (`next_cards_to_identify` / `identify_cards`).
-    Engine { Ximilar = "ximilar", Local = "local", Agent = "agent" } default Ximilar
+    /// What identifies, grades or crops the cards: the Ximilar API, a vision language model on this computer, an AI
+    /// agent connected over MCP that reads each card's pictures (`next_cards_to_identify` / `identify_cards`), or an
+    /// LLM service asked over its API with the user's own key (`crate::llm`).
+    Engine { Ximilar = "ximilar", Local = "local", Agent = "agent", Llm = "llm" } default Ximilar
 );
+
+str_enum!(
+    /// The LLM service an `Engine::Llm` stage asks. OpenRouter passes a request on to the models of many makers.
+    LlmService { OpenAi = "openai", Claude = "claude", OpenRouter = "openrouter" } default OpenAi
+);
+
+/// A service a newer version knows and this one doesn't reads as the first: an unknown word in the settings would
+/// otherwise lose all of them.
+pub fn known_llm_service<'de, D: serde::Deserializer<'de>>(d: D) -> Result<LlmService, D::Error> {
+    Ok(LlmService::parse(&String::deserialize(d)?))
+}
+
+impl LlmService {
+    pub const ALL: [LlmService; 3] = [
+        LlmService::OpenAi,
+        LlmService::Claude,
+        LlmService::OpenRouter,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            LlmService::OpenAi => "OpenAI",
+            LlmService::Claude => "Claude",
+            LlmService::OpenRouter => "OpenRouter",
+        }
+    }
+}
 
 str_enum!(
     /// Where an identified card's price comes from: none, the price statistics Ximilar's identification returns
@@ -126,8 +154,15 @@ str_enum!(
 );
 
 str_enum!(
-    /// Where a card's eBay listing is: an unpublished offer, live, sold, or ended without a sale.
-    EbayStatus { Draft = "draft", Listed = "listed", Sold = "sold", Ended = "ended" } default Draft
+    /// Where a card's eBay listing is: an unpublished offer, published to go live later (`ebay_starts_at`), live,
+    /// sold, or ended without a sale.
+    EbayStatus {
+        Draft = "draft",
+        Scheduled = "scheduled",
+        Listed = "listed",
+        Sold = "sold",
+        Ended = "ended",
+    } default Draft
 );
 
 str_enum!(
@@ -270,22 +305,31 @@ pub struct SessionOptions {
     pub grade_engine: Option<Engine>,
     /// Where prices come from; `None` (older sessions) = Ximilar's price statistics when `price_stats`.
     pub prices: Option<Prices>,
-    /// What crops the cards: Ximilar cuts them itself, the local model or an AI agent gives each card's corners
-    /// and Cardloader cuts it (`crate::crop`). `None` (sessions made before crops had engines) = Ximilar,
+    /// What crops the cards: Ximilar cuts them itself, anyone else gives each card's corners and Cardloader cuts it (`crate::crop`). `None` (sessions made before crops had engines) = Ximilar,
     /// whatever `engine` is.
     pub crop_engine: Option<Engine>,
-    /// The eBay site its cards are priced on (`browse::SEARCH_MARKETS`); empty = Settings' search site.
+    /// The eBay site its cards are priced on (`sites::SITES`); empty = Settings' search site.
     pub ebay_site: String,
     /// The local model (`crate::local::catalog`) when identification, grading or cropping is `Local`.
     pub local_model: String,
-    /// The AI agent or the local model that identifies the cards writes their listing titles too.
+    /// The LLM service when identification, grading or cropping is `Llm`: one for all of them, like the local model.
+    #[serde(deserialize_with = "known_llm_service")]
+    pub llm_service: LlmService,
+    /// The service's model; empty = the one Settings has for the service (`LlmSettings::model`).
+    pub llm_model: String,
+    /// What identifies the cards writes their listing titles too (an AI agent, the local model or an LLM service).
     pub write_titles: bool,
     /// The title template (`TitleTemplate::id`) its cards are listed with; empty = the first that is for each card,
     /// `title::USUAL` = none of them (`title::for_session`).
     pub title_template: String,
-    /// The user's instructions for the AI agent that identifies, prices or crops this session's cards, given with
-    /// them after Settings' own (`McpSettings::instructions`).
+    /// The user's instructions for the AI agent that identifies, prices, grades or crops this session's cards, given
+    /// with them after Settings' own (`McpSettings::instructions`).
     pub agent_instructions: String,
+    /// Where its cards are kept ("Box 3, Row B"), a row of `locations`: each card gets it as its own location
+    /// when it comes in.
+    pub location_id: Option<i64>,
+    /// The collection its cards go into as they come in ("For sale"), a row of `collections`; none = none.
+    pub collection_id: Option<i64>,
 }
 
 impl Default for SessionOptions {
@@ -318,9 +362,13 @@ impl Default for SessionOptions {
             crop_engine: None,
             ebay_site: String::new(),
             local_model: crate::local::catalog::DEFAULT_MODEL.into(),
+            llm_service: LlmService::default(),
+            llm_model: String::new(),
             write_titles: false,
             title_template: String::new(),
             agent_instructions: String::new(),
+            location_id: None,
+            collection_id: None,
         }
     }
 }
@@ -353,8 +401,8 @@ impl SessionOptions {
     }
 
     /// What happens to each card, in order: its identification, its price (unless Ximilar's identification brought
-    /// it), its grading (a job of the card-grader, or the local model), its crop (a job of the card-grader, or cut
-    /// here at the corners the local model or an AI agent gives).
+    /// it), its grading (a job of the card-grader, the local model or an AI agent), its crop (a job of the
+    /// card-grader, or cut here at the corners the local model or an AI agent gives).
     pub fn stages(&self) -> Vec<Stage> {
         [
             (self.identifies(), Stage::Identify),
@@ -371,20 +419,21 @@ impl SessionOptions {
         .collect()
     }
 
-    /// What grades the cards. An AI agent never grades: a session it identifies grades with Ximilar.
+    /// What grades the cards. An AI agent only where the session says so: one that an agent identifies and that
+    /// names no grade engine is from before agents graded, and goes on grading with Ximilar.
     pub fn grade_engine(&self) -> Engine {
-        match self.grade_engine.unwrap_or(self.engine) {
+        self.grade_engine.unwrap_or(match self.engine {
             Engine::Agent => Engine::Ximilar,
             engine => engine,
-        }
+        })
     }
 
     /// How long a stage may hold a card up, which is what orders a pass: 0 identifying it (a price needs to know
     /// the card; nothing else does, but it is what the user waits for), 1 a call answered at once (Ximilar, an
-    /// eBay search), 2 the model on this computer (one card at a time, tens of seconds each), 3 an AI agent
-    /// (whenever it comes, if it does).
+    /// eBay search), 2 an LLM service (seconds, several cards at a time), 3 the model on this computer (one card at
+    /// a time, tens of seconds each), 4 an AI agent (whenever it comes, if it does).
     fn wait(&self, stage: Stage) -> u8 {
-        let (quick, local, agent) = (1, 2, 3);
+        let (quick, llm, local, agent) = (1, 2, 3, 4);
         match stage {
             Stage::Identify => 0,
             Stage::Price => match self.prices() {
@@ -392,10 +441,13 @@ impl SessionOptions {
                 Prices::EbayLocal => local,
                 _ => quick,
             },
+            Stage::Grade if self.grades_by_agent() => agent,
             Stage::Grade if self.grades_locally() => local,
+            Stage::Grade if self.grades_by_llm() => llm,
             Stage::Grade => quick,
             Stage::Crop if self.crops_by_agent() => agent,
             Stage::Crop if self.crops_locally() => local,
+            Stage::Crop if self.crops_by_llm() => llm,
             Stage::Crop => quick,
         }
     }
@@ -459,22 +511,52 @@ impl SessionOptions {
         !self.title_template.is_empty() && self.title_template != crate::ebay::title::USUAL
     }
 
-    /// Whoever identifies the cards writes their listing titles too. Ximilar writes none, and an AI agent none
-    /// where a chosen template makes them: the agent's fields are all it needs. The local model is asked all the
+    /// Whoever identifies the cards writes their listing titles too. Ximilar writes none, and an AI agent or an LLM
+    /// service none where a chosen template makes them: their fields are all it needs. The local model is asked all the
     /// same, for the details the template's parts name (`local::title`).
     pub fn writes_titles(&self) -> bool {
         self.write_titles
             && self.identifies()
             && match self.engine {
                 Engine::Ximilar => false,
-                Engine::Agent => !self.title_chosen(),
+                Engine::Agent | Engine::Llm => !self.title_chosen(),
                 Engine::Local => true,
             }
+    }
+
+    /// Graded by Ximilar: an async job of the card-grader.
+    pub fn grades_by_ximilar(&self) -> bool {
+        self.grading_mode() != GradingMode::Off && self.grade_engine() == Engine::Ximilar
     }
 
     /// Graded on this computer.
     pub fn grades_locally(&self) -> bool {
         self.grading_mode() != GradingMode::Off && self.grade_engine() == Engine::Local
+    }
+
+    /// Identified by an LLM service.
+    pub fn identifies_by_llm(&self) -> bool {
+        self.identifies() && self.engine == Engine::Llm
+    }
+
+    /// Graded by an LLM service: it rates each side, Cardloader works out the card's grade.
+    pub fn grades_by_llm(&self) -> bool {
+        self.grading_mode() != GradingMode::Off && self.grade_engine() == Engine::Llm
+    }
+
+    /// Cut here at the corners an LLM service finds.
+    pub fn crops_by_llm(&self) -> bool {
+        self.crops() && self.crop_engine() == Engine::Llm
+    }
+
+    /// Asks an LLM service for something: the user's key for it is needed.
+    pub fn uses_llm(&self) -> bool {
+        self.identifies_by_llm() || self.grades_by_llm() || self.crops_by_llm()
+    }
+
+    /// Graded by an AI agent over MCP: it rates each side, Cardloader works out the card's grade.
+    pub fn grades_by_agent(&self) -> bool {
+        self.grading_mode() != GradingMode::Off && self.grade_engine() == Engine::Agent
     }
 
     /// What crops the cards (unless it says otherwise, Ximilar: also in a local or an agent's session).
@@ -510,7 +592,7 @@ impl SessionOptions {
             || self.prices_locally()
     }
 
-    /// Identified by an AI agent over MCP. An agent identifies, prices and finds corners; it never grades.
+    /// Identified by an AI agent over MCP. It can also price, grade and crop, each where the session says so.
     pub fn agent(&self) -> bool {
         self.engine == Engine::Agent && self.identifies()
     }
@@ -539,7 +621,7 @@ impl SessionOptions {
     pub fn uses_api(&self) -> bool {
         self.crops_by_ximilar()
             || (self.identifies() && (self.sync_remote || self.engine == Engine::Ximilar))
-            || (self.grading_mode() != GradingMode::Off && self.grade_engine() == Engine::Ximilar)
+            || self.grades_by_ximilar()
     }
 }
 
@@ -560,15 +642,19 @@ pub struct AddToCards {
     pub prices: Option<Prices>,
     /// A full grade, centering, or the condition.
     pub grading: Option<GradingMode>,
-    /// Ximilar or the local model; default: the session's.
+    /// What grades; default: the session's.
     pub grade_engine: Option<Engine>,
     /// The condition scale (`tcgplayer`, `cardmarket`, `ebay_tcg`, …); default: the session's.
     pub condition_mode: Option<String>,
     /// The local model that grades or crops; default: the session's.
     pub local_model: Option<String>,
+    /// The LLM service that grades or crops, and its model (empty = Settings' for the service); default: the
+    /// session's.
+    pub llm_service: Option<LlmService>,
+    pub llm_model: Option<String>,
     /// Save each card cropped.
     pub crops: bool,
-    /// Ximilar, the local model or an AI agent; default: the session's.
+    /// What crops; default: the session's.
     pub crop_engine: Option<Engine>,
     /// Where the crops go; default: the session's (empty = `crops` in its own folder).
     pub crop_folder: Option<String>,
@@ -595,16 +681,27 @@ pub struct SessionCounts {
     /// The cards' prices by currency, the largest first.
     pub values: Vec<Money>,
     pub ebay_drafts: i64,
+    /// Published to go live later.
+    #[serde(default)]
+    pub ebay_scheduled: i64,
     pub ebay_listed: i64,
     pub ebay_sold: i64,
     /// Identified cards nobody has accepted or corrected yet.
     pub to_review: i64,
     /// Paid Ximilar API calls the cards took.
     pub calls: i64,
+    /// Tokens LLM services read (instructions and pictures) and wrote (answers, thinking included) for the cards.
+    #[serde(default)]
+    pub input_tokens: i64,
+    #[serde(default)]
+    pub output_tokens: i64,
     /// Identified cards in their price stage (searching eBay, or waiting for an AI agent's price).
     pub pricing: i64,
     /// Cards in their crop stage: being cut here, or waiting for an AI agent's corners.
     pub cropping: i64,
+    /// Cards in their grade stage: being graded here, or waiting for an AI agent's grades (`grading` counts the
+    /// cards of that status, which also wait for a price, a crop or a job at Ximilar).
+    pub grade_stage: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -940,8 +1037,19 @@ pub struct ItemSummary {
     /// What the agent said about the card when it did.
     pub review_note: String,
     pub notes: String,
-    /// Where the card is kept: a box, a binder page.
+    /// Where the card is kept (a box, a binder page): the name of its location, read with the card.
     pub location: String,
+    /// The name of the collection the card is in ("For sale", "Personal"); empty = none. A card is in one at most.
+    #[serde(default)]
+    pub collection: String,
+    /// The card's location and collection themselves, rows of `locations` and `collections`.
+    #[serde(default)]
+    pub location_id: Option<i64>,
+    #[serde(default)]
+    pub collection_id: Option<i64>,
+    /// The card's sale, once it sold (on eBay, or wherever the user says): it is out of stock.
+    #[serde(default)]
+    pub sold: Option<Sale>,
     /// The listing title someone wrote for this card; empty = the one its template makes (`ebay::title`).
     #[serde(default)]
     pub title: String,
@@ -951,15 +1059,119 @@ pub struct ItemSummary {
     pub stage: Option<Stage>,
     /// The card's eBay listing, once one was attempted.
     pub ebay: Option<EbayListing>,
+    /// What the user set for its eBay listing apart from the card itself.
+    #[serde(default)]
+    pub listing_plan: ListingPlan,
+    /// Its listing as eBay was last sent it (`ebay::listing::fingerprint`). The UI is told only whether it has
+    /// changed since, with the listing's preview.
+    #[serde(skip)]
+    pub ebay_sent: Option<String>,
     /// What its active eBay listings ask, once they were searched.
     pub market_range: Option<PriceRange>,
+}
+
+/// What the user set for a card's eBay listing apart from the card itself (`items.ebay_plan`, JSON). Every part
+/// is plain and may be missing, so a plan a newer version wrote still reads.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ListingPlan {
+    /// The price asked, in `currency`: the one of the site the card is listed on, or would be. `None`: its
+    /// offer's price, else the card's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price: Option<f64>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub currency: String,
+    /// The condition an ungraded card is listed in (a `CardCondition`); empty: not chosen, which lists it as
+    /// the first of them.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub condition: String,
+    /// A few words of the seller's on an ungraded card's condition (eBay's condition description).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub condition_note: String,
+    /// Buyers may make an offer (eBay's Best Offer).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub best_offer: bool,
+    /// An offer of this share of the price or more is accepted at once, and one under `decline_percent` is
+    /// declined at once; without them the seller answers each. Shares, not amounts: they follow the price.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accept_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decline_percent: Option<f64>,
+    /// The shipping (fulfillment) policy this listing is sold under, one of `shipping_site`'s; empty: the one
+    /// in Settings.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub shipping_policy: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub shipping_site: String,
+    /// The language the card is printed in: an ISO code of `ebay::lists::LANGUAGES` ("ja"), sent in the site's
+    /// word for it. Empty: not said.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub language: String,
+    /// Where the card was made: an ISO code of `ebay::lists::COUNTRIES` ("JP"). Empty: not said.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub country: String,
+    /// Whether the card is signed. `None`: as its features say (yes for an autograph, nothing otherwise).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autographed: Option<bool>,
+    /// eBay's "Vintage". `None`: not said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vintage: Option<bool>,
+    /// The seller's own label for the listing (eBay's SKU, its "custom label"), as `listing::own_sku` takes
+    /// one. Empty: Cardloader's (`listing::sku`). It is the listing's from when it is prepared, and can't be
+    /// another while the card has an offer.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sku: String,
+    /// This listing's own description (`listing::described`: plain text with `{parts}`). Empty: the wording
+    /// in Settings, else Cardloader's description.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+impl ListingPlan {
+    /// The price asked, when it is one in `currency`.
+    pub fn price_in(&self, currency: &str) -> Option<f64> {
+        self.price.filter(|_| self.currency == currency)
+    }
+
+    /// The condition chosen for the card, if one was.
+    pub fn condition(&self) -> Option<CardCondition> {
+        (!self.condition.is_empty()).then(|| CardCondition::parse(&self.condition))
+    }
+
+    /// The listing's own shipping policy on `site`, if it has one there.
+    pub fn shipping_on(&self, site: &str) -> Option<&str> {
+        (!self.shipping_policy.is_empty() && self.shipping_site == site)
+            .then_some(self.shipping_policy.as_str())
+    }
+
+    /// What Best Offer accepts and declines at once for a listing at `price`: amounts under the price, the
+    /// declined one under the accepted one. `None`: buyers can't make offers.
+    pub fn offers_at(&self, price: f64) -> Option<(Option<f64>, Option<f64>)> {
+        if !self.best_offer {
+            return None;
+        }
+        let share = |percent: Option<f64>| {
+            percent
+                .filter(|p| p.is_finite() && *p > 0.0 && *p < 100.0)
+                .map(|p| (price * p).round() / 100.0)
+                .filter(|amount| *amount > 0.0 && *amount < price)
+        };
+        let accept = share(self.accept_percent);
+        let decline = share(self.decline_percent).filter(|d| accept.is_none_or(|a| *d < a));
+        Some((accept, decline))
+    }
 }
 
 impl ItemSummary {
     /// The card's price when it is in US dollars: what TCGplayer, Whatnot, Shopify, eBay US and Cards Cloud are
     /// given. A price in another currency (another eBay site's) is left for the user to set there.
     pub fn usd_price(&self) -> Option<f64> {
-        self.price.filter(|_| self.price_currency == USD)
+        self.price_in(USD)
+    }
+
+    /// The card's price when it is in `currency`.
+    pub fn price_in(&self, currency: &str) -> Option<f64> {
+        self.price.filter(|_| self.price_currency == currency)
     }
 }
 
@@ -1013,7 +1225,8 @@ impl PriceRange {
     }
 }
 
-/// One active eBay listing found for a card.
+/// One active eBay listing found for a card. Who sells it isn't kept: nothing here reads it, and the owner of
+/// the keyset answers to eBay for every user's name their application stores (its account deletion notices).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MarketListing {
@@ -1028,7 +1241,6 @@ pub struct MarketListing {
     pub condition: String,
     /// FIXED_PRICE, AUCTION, BEST_OFFER.
     pub buying: Vec<String>,
-    pub seller: String,
     pub country: String,
     /// It is this card: its price counts in the range (all do until an agent or the user keeps only some).
     pub counted: bool,
@@ -1071,6 +1283,162 @@ impl Reviewer {
             Reviewer::Agent { note } => Some(note.trim()).filter(|n| !n.is_empty()),
         }
     }
+}
+
+/// A card's sale: it is no longer in stock.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sale {
+    /// When it sold (RFC 3339).
+    pub at: String,
+    pub price: Option<f64>,
+    /// The price's currency (ISO 4217).
+    pub currency: String,
+    /// Where it sold, as the user (or the eBay job) said: "eBay", "Whatnot", "Card show".
+    pub via: String,
+    /// It was pulled from where it is kept. Until then it is on the pick list.
+    pub picked: bool,
+}
+
+/// What someone says of a sale when marking cards sold.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SaleInput {
+    /// What each card sold for; none = each card's own price, in its currency.
+    pub price: Option<f64>,
+    /// The currency of `price`; empty = US dollars.
+    pub currency: String,
+    pub via: String,
+    /// When they sold (RFC 3339, or a date); none = now.
+    pub at: Option<String>,
+    /// The cards still have to be pulled from where they are kept: they go on the pick list. A card handed over
+    /// at a show doesn't.
+    pub to_pick: bool,
+}
+
+/// What marking cards sold did.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoldItems {
+    /// Cards that are sold now (those sold before are left as they were).
+    pub sold: usize,
+    /// Of those, cards whose eBay draft or listing is being taken off eBay.
+    pub ending: usize,
+    /// Of those, cards that stay on eBay, since their listing couldn't be ended from here.
+    pub still_listed: usize,
+}
+
+/// Which cards the Cards page (or an agent) asks for. Every part is plain text or a number, so a saved view
+/// written by a newer version still reads (`Settings::card_views`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CardQuery {
+    /// Text in the name, set, number, location, collection or notes.
+    pub text: String,
+    /// `review`, `graded`, `duplicates`, `agent`; anything else = all.
+    pub filter: String,
+    /// `in_stock` (not sold), `listed` (live on eBay), `unlisted` (in stock, not live on eBay), `sold`,
+    /// `to_pick` (sold, not pulled yet); anything else = all (`stock`).
+    pub stock: String,
+    /// Only cards of this collection, by its id; `Some(NO_GROUP)` = of none.
+    pub collection_id: Option<i64>,
+    /// Only cards kept at this location; `Some(NO_GROUP)` = without one.
+    pub location_id: Option<i64>,
+    /// Where the card is on eBay: `on_ebay` (prepared, scheduled or live), `prepared` (an unpublished
+    /// listing), `scheduled`, `live`, `ended`, `off_ebay` (none of the first three), `refused` (eBay's last
+    /// answer for it was an error); anything else = any (`db::on_ebay`).
+    pub ebay: String,
+}
+
+/// In a `CardQuery`: the cards in no collection, or kept nowhere. No row has this id.
+pub const NO_GROUP: i64 = 0;
+
+/// What cards are grouped by: a collection (what they are for), or a location (the box they are kept in). Each
+/// is a row of its own table that cards, sessions and saved views refer to by id, so a new name or colour
+/// changes that one row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupKind {
+    Collection,
+    Location,
+}
+
+impl GroupKind {
+    /// Its table.
+    pub fn table(self) -> &'static str {
+        match self {
+            GroupKind::Collection => "collections",
+            GroupKind::Location => "locations",
+        }
+    }
+
+    /// The column of `items` that refers to it.
+    pub fn column(self) -> &'static str {
+        match self {
+            GroupKind::Collection => "collection_id",
+            GroupKind::Location => "location_id",
+        }
+    }
+
+    /// Where a session's options name it for the session's cards (`SessionOptions`), as a JSON path.
+    pub fn option(self) -> &'static str {
+        match self {
+            GroupKind::Collection => "$.collectionId",
+            GroupKind::Location => "$.locationId",
+        }
+    }
+
+    /// For an error's text.
+    pub fn what(self) -> &'static str {
+        match self {
+            GroupKind::Collection => "collection",
+            GroupKind::Location => "location",
+        }
+    }
+}
+
+/// A search of the Cards page the user named, to come back to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SavedView {
+    pub id: String,
+    pub name: String,
+    #[serde(flatten)]
+    pub query: CardQuery,
+    /// Which of the page's tables shows the cards: `listings` (each card as its eBay listing), anything else =
+    /// the cards' own. Plain text, as a query's parts are.
+    pub layout: String,
+}
+
+/// A collection or a location with how many identified cards in stock it has.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardGroup {
+    pub id: i64,
+    pub name: String,
+    pub cards: i64,
+    /// The badge's colour (`COLLECTION_COLORS`, for a collection and a location alike); empty = the plain one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
+    /// What its cards in stock are worth, by currency.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<Money>,
+}
+
+/// The colours a collection's or a location's badge can have, as the UI names them (`COLLECTION_COLORS` in `Inventory.tsx`).
+pub const COLLECTION_COLORS: &[&str] = &[
+    "gray", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink",
+];
+
+/// What the cards are grouped by: the collections and locations in use, and how many sold cards wait to be pulled.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inventory {
+    /// By name.
+    pub collections: Vec<CardGroup>,
+    /// In the order one walks them: "Box 2" before "Box 10".
+    pub locations: Vec<CardGroup>,
+    pub to_pick: i64,
 }
 
 /// A card on the Cards page: an identified card of any session, with how many such cards there are.
@@ -1116,7 +1484,13 @@ pub struct EbayListing {
     /// None: nothing is on eBay yet (the first attempt failed).
     pub status: Option<EbayStatus>,
     pub price: Option<f64>,
+    /// The site the offer is on (`sites::SITES`), and `price`'s currency.
+    pub marketplace: String,
+    pub currency: String,
     pub listing_id: Option<String>,
+    /// The start its offer carries (RFC 3339, UTC): when a scheduled listing goes live.
+    #[serde(default)]
+    pub starts_at: Option<String>,
     pub error: Option<String>,
 }
 
@@ -1133,6 +1507,11 @@ pub struct ItemDetail {
     pub grading: Option<Value>,
     pub grading_images: Vec<String>,
     pub calls: i64,
+    /// Tokens LLM services read and wrote for the card, all its analyses together.
+    #[serde(default)]
+    pub input_tokens: i64,
+    #[serde(default)]
+    pub output_tokens: i64,
     pub analyzed_at: Option<String>,
     /// The row's id in Cards Cloud, once known.
     pub remote_id: Option<String>,
@@ -1183,6 +1562,33 @@ pub struct ItemImages {
     pub preview: Option<String>,
     pub back_preview: Option<String>,
     pub error: Option<String>,
+}
+
+/// A conversation of the Chat page, as its table lists it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chat {
+    pub id: String,
+    /// The start of its first message.
+    pub title: String,
+    pub service: LlmService,
+    /// The service's model, which a conversation keeps: a reply is only good to the model that gave it.
+    pub model: String,
+    pub created_at: String,
+    pub updated_at: String,
+    /// What its requests took, every step of every answer.
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    /// How many messages the user wrote.
+    pub questions: i64,
+}
+
+/// Something said in a conversation as it is stored (`chat_messages`): `crate::chat` knows what the kinds hold.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatRow {
+    pub id: i64,
+    pub kind: String,
+    pub body: serde_json::Value,
 }
 
 #[cfg(test)]
@@ -1293,6 +1699,15 @@ mod tests {
         assert_eq!(mixed.pass(), [Identify, Grade, Price, Crop]);
         let local = all(Prices::Ebay, Engine::Local, Engine::Ximilar);
         assert_eq!(local.pass(), [Identify, Price, Crop, Grade]);
+        // A grade that waits for an agent doesn't hold up the crop, and comes after the local model's price.
+        let agent_grades = all(Prices::EbayLocal, Engine::Agent, Engine::Ximilar);
+        assert_eq!(agent_grades.pass(), [Identify, Crop, Price, Grade]);
+        // An LLM service answers in seconds: before the local model, after what answers at once.
+        let by_llm = all(Prices::EbayLocal, Engine::Llm, Engine::Ximilar);
+        assert_eq!(by_llm.pass(), [Identify, Crop, Grade, Price]);
+        // All three by the agent: priced, graded and cropped in the order they are listed in.
+        let all_by_agent = all(Prices::Agent, Engine::Agent, Engine::Agent);
+        assert_eq!(all_by_agent.pass(), all_by_agent.stages());
         // Identifying is first even when an agent does it.
         let by_agent = SessionOptions {
             engine: Engine::Agent,
@@ -1332,6 +1747,7 @@ mod tests {
             prices: Prices,
             stages: Vec<Stage>,
             writes_titles: bool,
+            uses_llm: bool,
         }
         let cases: Vec<Case> =
             serde_json::from_str(include_str!("../../src/lib/session-options.cases.json")).unwrap();
@@ -1358,6 +1774,7 @@ mod tests {
             assert_eq!(o.prices(), case.prices, "{what}");
             assert_eq!(o.stages(), case.stages, "{what}");
             assert_eq!(o.writes_titles(), case.writes_titles, "{what}");
+            assert_eq!(o.uses_llm(), case.uses_llm, "{what}");
         }
     }
 
@@ -1394,11 +1811,27 @@ mod tests {
         assert!(local_then_ximilar.identifies_locally() && !local_then_ximilar.grades_locally());
         assert!(local_then_ximilar.uses_api());
         assert!(!mixed(Engine::Local, Engine::Local).uses_api());
+        let by_agent = mixed(Engine::Agent, Engine::Agent);
+        assert!(by_agent.grades_by_agent() && !by_agent.grades_locally());
+        assert!(!by_agent.uses_api() && !by_agent.uses_local());
+        assert!(mixed(Engine::Ximilar, Engine::Agent).uses_api());
         assert_eq!(
-            mixed(Engine::Agent, Engine::Agent).grade_engine(),
+            with(Engine::Agent, GradingMode::Grade, false).grade_engine(),
             Engine::Ximilar,
-            "an agent never grades"
+            "a session from before agents graded"
         );
+        let graded_only = SessionOptions {
+            task: Task::Grade,
+            ..by_agent.clone()
+        };
+        assert!(graded_only.grades_by_agent() && !graded_only.agent());
+        assert!(!graded_only.uses_api());
+        // No grading: the grade engine means nothing.
+        let ungraded = SessionOptions {
+            grading: GradingMode::Off,
+            ..by_agent
+        };
+        assert!(!ungraded.grades_by_agent() && !ungraded.grades_by_ximilar());
         let agent_prices = SessionOptions {
             prices: Some(Prices::Agent),
             ..with(Engine::Local, GradingMode::Off, false)

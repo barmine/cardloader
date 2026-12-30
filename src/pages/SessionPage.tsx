@@ -1,4 +1,4 @@
-import { openFile } from "../lib/open";
+import { openFile, openLink, ximilarCardsCloudSession } from "../lib/open";
 import clsx from "clsx";
 import {
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Check,
   Copy,
   ChevronDown,
+  Folder,
   ListPlus,
   Cloud,
   CloudUpload,
@@ -21,9 +22,11 @@ import {
   Square,
   Pencil,
   ArrowDownToLine,
+  ExternalLink,
   RefreshCw,
   Send,
   Store,
+  Tag,
   Trash2,
   Undo2,
   X,
@@ -33,13 +36,23 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import AddToCardsDialog from "../components/AddToCards";
 import BulkEditDialog from "../components/BulkEditDialog";
 import DetailPanel from "../components/DetailPanel";
-import { EbaySection } from "../components/Ebay";
+import { knownGame } from "../components/NewSessionDialog";
+import { ebayJobLabels, EbayPublishDialog, EbaySection } from "../components/Ebay";
+import {
+  CardStock,
+  CollectionDialog,
+  groupByName,
+  LabelDialog,
+  SoldDialog,
+  useInventory,
+} from "../components/Inventory";
 import Menu from "../components/Menu";
 import { ErrorNote } from "../components/Modal";
-import { ConfirmDialog, RenameDialog, useSessionActions } from "../components/SessionActions";
+import { ConfirmDialog, useSessionActions } from "../components/SessionActions";
 import ProgressBar from "../components/ProgressBar";
 import SessionTable from "../components/SessionTable";
-import StatusChip from "../components/StatusChip";
+import StatusChip, { Tokens } from "../components/StatusChip";
+import Tip from "../components/Tip";
 import { toast, toastError, turnUpright } from "../components/Toast";
 import {
   api,
@@ -65,12 +78,13 @@ import {
 import {
   dateTime,
   duration,
-  engineLabels,
+  engineNameIn,
   eta,
   agentOf,
   cropEngineOf,
   writesTitlesOf,
   cropsOf,
+  gradedByAgent,
   gradeEngineOf,
   gradingOf,
   idModeLabels,
@@ -81,7 +95,7 @@ import {
   sourceLabels,
   taskLabels,
 } from "../lib/format";
-import { rich, t, useT } from "../i18n";
+import { rich, useT } from "../i18n";
 import { ebaySite as siteName } from "../lib/ebaySites";
 import { SEARCH_FIELD, useShortcuts } from "../lib/shortcuts";
 
@@ -101,23 +115,35 @@ function SessionView({ id }: { id: string }) {
   const [ebaySearch, setEbaySearch] = useState(false);
   /** The eBay site a card's search starts on (Settings › Selling). */
   const [ebaySite, setEbaySite] = useState("EBAY_US");
+  /** The widths the table's columns were dragged to: every session's table has the same. */
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const resize = (next: Record<string, number>) => {
+    setWidths(next);
+    api.saveColumnWidths("session", next).catch(toastError);
+  };
   useEffect(() => {
     api
       .getSettings()
       .then((s) => {
         setEbaySearch(s.ebaySearch);
         setEbaySite(s.ebay.searchMarketplace || "EBAY_US");
+        setWidths(s.columnWidths?.session ?? {});
       })
       .catch(() => {});
   }, []);
+
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [follow, setFollow] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const actions = useSessionActions({ onDeleted: () => navigate("/sessions") });
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [ebayJob, setEbayJob] = useState<EbayProgress | null>(null);
-  /** Cards to publish (all drafts: null), awaiting confirmation. */
-  const [publishing, setPublishing] = useState<{ ids: number[] | null; count: number } | null>(null);
+  /** Cards to publish (all drafts: null), awaiting confirmation; `scheduled`: one to give another start. */
+  const [publishing, setPublishing] = useState<{
+    ids: number[] | null;
+    count: number;
+    scheduled?: string | null;
+  } | null>(null);
   const [params] = useSearchParams();
   const [filter, setFilterState] = useState<RowFilter>(() => {
     const f = params.get("filter");
@@ -131,6 +157,10 @@ function SessionView({ id }: { id: string }) {
   /** Cards to delete, or to give a location, awaiting the dialog. */
   const [deleting, setDeleting] = useState<number[] | null>(null);
   const [locating, setLocating] = useState<number[] | null>(null);
+  /** The ticked cards being moved into a collection, or marked sold. */
+  const [collecting, setCollecting] = useState<number[] | null>(null);
+  const [selling, setSelling] = useState<ItemSummary[] | null>(null);
+  const [inventory] = useInventory();
   const showHelp = useShortcuts((s) => s.showHelp);
   /** The ticked cards prices or grading are being added to. */
   const [adding, setAdding] = useState<number[] | null>(null);
@@ -152,7 +182,8 @@ function SessionView({ id }: { id: string }) {
       .then((s) => {
         setSession(s);
         // Listings may have sold since: read them back (eBay limits how often).
-        if (s.counts.ebayListed > 0 || s.counts.ebayDrafts > 0) api.ebayRefresh(id).catch(() => {});
+        const { ebayListed, ebayScheduled, ebayDrafts } = s.counts;
+        if (ebayListed + ebayScheduled + ebayDrafts > 0) api.ebayRefresh(id).catch(() => {});
       })
       .catch((e) => setError(errorText(e)));
     api.ebayJob(id).then((job) => setEbayJob(job?.running ? job : null));
@@ -221,6 +252,13 @@ function SessionView({ id }: { id: string }) {
       .then(setDetail)
       .catch((e) => setError(errorText(e)));
   }, []);
+
+  /** Analyses cards again: the given ones, else every failed one. No new card comes, so the list stays where it is
+   * instead of following the run to its end. */
+  const analyseAgain = (itemIds?: number[]) => {
+    setFollow(false);
+    return api.retryItems(id, itemIds).then(() => api.runSession(id, false));
+  };
 
   const rows = useMemo(() => items.map(rowFromItem), [items]);
   const shown = useMemo(() => sortRows(filterRows(rows, filter, query), sort), [rows, filter, query, sort]);
@@ -322,11 +360,12 @@ function SessionView({ id }: { id: string }) {
   // Grade-only and crop-only sessions don't identify: no matches to review, sell or sync.
   const identifies = session.options.task === "identify";
   const cropOnly = session.options.task === "crop";
-  // Its cards wait for an AI agent connected over MCP: to be identified, or priced.
+  // Its cards wait for an AI agent connected over MCP: to be identified, priced, graded or cropped.
   const agent = agentOf(session.options);
   const prices = pricesOf(session.options);
   // What grades the cards, when it isn't what identifies them (or, in a grade-only session, Ximilar).
   const gradeEngine = gradeEngineOf(session.options);
+  const agentGrades = gradedByAgent(session.options);
   const gradedElsewhere = gradeEngine !== (identifies ? session.options.engine : "ximilar");
   const savesCrops = cropsOf(session.options);
   // The local model or an AI agent finds the cards' corners, and Cardloader cuts them out.
@@ -337,6 +376,9 @@ function SessionView({ id }: { id: string }) {
   const prompt = agentTasks ? t(`session.agentPrompt.${agentTasks}`, { name: session.name, id: session.id }) : "";
   const agentPrompt =
     agent && writesTitlesOf(session.options) ? t("session.agentPrompt.withTitles", { prompt }) : prompt;
+  // Ximilar is told what the cards are: badges, instead of the type in the line under the name.
+  const ximilarIds = identifies && session.options.engine === "ximilar";
+  const game = ximilarIds ? knownGame(session.idMode, session.options.subcategory) : null;
   // A card waiting only for its crop job shows "Cropping", not "Grading".
   const cropping = savesCrops && gradingOf(session.options) === "off";
 
@@ -361,8 +403,21 @@ function SessionView({ id }: { id: string }) {
                   }
                 />
                 <StatusChip status={status} />
+                {ximilarIds && (
+                  <Tip
+                    className="rounded-full bg-yellow-100 px-2 py-0.5 text-2xs font-semibold tracking-wide text-yellow-800 uppercase dark:bg-yellow-950 dark:text-yellow-300"
+                    text={idModeLabels()[session.idMode]}
+                  >
+                    {t(`status.idModeShort.${session.idMode}`)}
+                  </Tip>
+                )}
+                {game && (
+                  <span className="rounded-full bg-orange-100 px-2 py-0.5 text-2xs font-medium text-orange-800 dark:bg-orange-950 dark:text-orange-300">
+                    {game}
+                  </span>
+                )}
               </div>
-              <p className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap text-slate-500">
+              <p className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap text-faint">
                 <span>{sourceLabels()[session.sourceKind]}</span>
                 {session.sourceKind !== "scanner" ? (
                   <button
@@ -375,14 +430,16 @@ function SessionView({ id }: { id: string }) {
                 ) : (
                   <span className="truncate">{session.sourceRef}</span>
                 )}
-                <span>·</span>
-                <span>
-                  {!identifies
-                    ? taskLabels()[session.options.task]
-                    : session.options.engine === "local" || session.options.engine === "agent"
-                      ? engineLabels()[session.options.engine]
-                      : idModeLabels()[session.idMode]}
-                </span>
+                {!ximilarIds && (
+                  <>
+                    <span>·</span>
+                    <span>
+                      {identifies
+                        ? engineNameIn(session.options, session.options.engine)
+                        : taskLabels()[session.options.task]}
+                    </span>
+                  </>
+                )}
                 {savesCrops && (
                   <button
                     className="flex shrink-0 items-center gap-1 hover:underline"
@@ -419,7 +476,10 @@ function SessionView({ id }: { id: string }) {
                   <>
                     <span>·</span>
                     <span>
-                      {t("status.stageBy", { stage: t("newSession.tasks.grade"), by: engineLabels()[gradeEngine] })}
+                      {t("status.stageBy", {
+                        stage: t("newSession.tasks.grade"),
+                        by: engineNameIn(session.options, gradeEngine),
+                      })}
                     </span>
                   </>
                 )}
@@ -427,7 +487,10 @@ function SessionView({ id }: { id: string }) {
                   <>
                     <span>·</span>
                     <span>
-                      {t("status.stageBy", { stage: t("newSession.tasks.crop"), by: engineLabels()[cropEngine] })}
+                      {t("status.stageBy", {
+                        stage: t("newSession.tasks.crop"),
+                        by: engineNameIn(session.options, cropEngine),
+                      })}
                     </span>
                   </>
                 )}
@@ -462,10 +525,7 @@ function SessionView({ id }: { id: string }) {
                 </button>
               )}
               {!active && counts.errors > 0 && (
-                <button
-                  className="btn"
-                  onClick={() => act(() => api.retryItems(id).then(() => api.runSession(id, false)))}
-                >
+                <button className="btn" onClick={() => act(() => analyseAgain())}>
                   <RotateCcw className="h-4 w-4" /> {t("session.retryFailed", { count: counts.errors })}
                 </button>
               )}
@@ -496,15 +556,15 @@ function SessionView({ id }: { id: string }) {
 
           <div className="mt-3">
             <ProgressBar counts={counts} active={running} />
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-faint">
               <span>
                 {rich(t("session.progress.analysed", { done: counts.done, total: counts.total }), {
                   b: (s) => <b className="text-slate-800 tabular-nums dark:text-slate-100">{s}</b>,
                 })}
               </span>
               {counts.inProgress > 0 && (
-                <span className="text-accent">
-                  {agent || (agentCrops && cropOnly)
+                <span className="text-accent dark:text-blue-400">
+                  {agent || (agentGrades && !identifies) || (agentCrops && cropOnly)
                     ? t("session.progress.waitingForAgent", { count: counts.inProgress })
                     : t("session.progress.inProgress", { count: counts.inProgress })}
                 </span>
@@ -521,7 +581,9 @@ function SessionView({ id }: { id: string }) {
                 </span>
               )}
               {counts.errors > 0 && (
-                <span className="text-red-600">{t("session.progress.failed", { count: counts.errors })}</span>
+                <span className="text-red-600 dark:text-red-400">
+                  {t("session.progress.failed", { count: counts.errors })}
+                </span>
               )}
               {counts.queued > 0 && <span>{t("session.progress.queued", { count: counts.queued })}</span>}
               {running && secondsLeft != null && (
@@ -531,14 +593,17 @@ function SessionView({ id }: { id: string }) {
                 <span>{t("session.progress.totalValue", { price: amounts(counts.values) })}</span>
               )}
               {counts.calls > 0 && (
-                <span title={t("session.progress.apiCallsTitle")}>
+                <Tip text={t("session.progress.apiCallsTitle")}>
                   {t("session.progress.apiCalls", { count: counts.calls })}
-                </span>
+                </Tip>
+              )}
+              {!!(counts.inputTokens || counts.outputTokens) && (
+                <Tokens input={counts.inputTokens ?? 0} output={counts.outputTokens ?? 0} />
               )}
               <span className="flex-1" />
               {(session.remoteSessionId || session.options.syncRemote) && (
                 <span
-                  className={clsx("flex items-center gap-1", session.syncError && "text-amber-600")}
+                  className={clsx("flex items-center gap-1", session.syncError && "text-amber-700 dark:text-amber-400")}
                   title={session.syncError ?? undefined}
                 >
                   <Cloud className="h-3.5 w-3.5" />
@@ -548,15 +613,33 @@ function SessionView({ id }: { id: string }) {
                       ? t("session.cloud.synced", { count: counts.synced })
                       : t("session.cloud.waiting")}
                   {session.remoteSessionId && (
-                    <Link to={`/remote/${session.remoteSessionId}`} className="ml-1 text-accent hover:underline">
+                    <Link
+                      to={`/remote/${session.remoteSessionId}`}
+                      className="ml-1 text-accent dark:text-blue-400 hover:underline"
+                    >
                       {t("session.cloud.open")}
                     </Link>
+                  )}
+                  {session.remoteSessionId && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <button
+                        className="inline-flex items-center gap-0.5 text-accent hover:underline dark:text-blue-400"
+                        title={t("sessions.ximilarApp.viewTitle")}
+                        onClick={() => openLink(ximilarCardsCloudSession(session.remoteSessionId!, "session"))}
+                      >
+                        {t("sessions.ximilarApp.view")} <ExternalLink className="h-3 w-3" />
+                      </button>
+                    </>
                   )}
                 </span>
               )}
               <EbayStatus session={session} job={ebayJob} />
               <button
-                className={clsx("flex items-center gap-1", follow ? "text-accent" : "hover:text-slate-700")}
+                className={clsx(
+                  "flex items-center gap-1",
+                  follow ? "text-accent dark:text-blue-400" : "hover:text-slate-700",
+                )}
                 onClick={() => setFollow((f) => !f)}
                 title={t("session.followTitle")}
               >
@@ -578,6 +661,13 @@ function SessionView({ id }: { id: string }) {
             {pricedByAgent(prices) && active && counts.pricing > 0 && (
               <AgentBanner prompt={agentPrompt}>
                 {rich(t("session.agentPricing", { count: counts.pricing, prompt: agentPrompt }), {
+                  b: (s) => <b>{s}</b>,
+                })}
+              </AgentBanner>
+            )}
+            {agentGrades && active && counts.gradeStage > 0 && (
+              <AgentBanner prompt={agentPrompt}>
+                {rich(t("session.agentGrading", { count: counts.gradeStage, prompt: agentPrompt }), {
                   b: (s) => <b>{s}</b>,
                 })}
               </AgentBanner>
@@ -613,7 +703,7 @@ function SessionView({ id }: { id: string }) {
 
         {rows.length > 0 &&
           (checkedRows.length > 0 ? (
-            <div className="flex items-center gap-2 border-b border-slate-200 bg-accent/5 px-4 py-2 text-sm dark:border-slate-800 dark:bg-accent/10">
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-accent/5 px-4 py-2 text-sm dark:border-slate-800 dark:bg-accent/10">
               <span className="font-medium">{t("session.bulk.selected", { count: checkedRows.length })}</span>
               <span className="flex-1" />
               {/* Accept and Unaccept share the first place: a card shows the one it can do. */}
@@ -653,6 +743,35 @@ function SessionView({ id }: { id: string }) {
                 <MapPin className="h-3.5 w-3.5" /> {t("session.bulk.setLocation")}
               </button>
               {identifies && (
+                <button className="btn px-2 py-1 text-xs" onClick={() => setCollecting(checkedIds)}>
+                  <Folder className="h-3.5 w-3.5" /> {t("inventory.collection.set")}
+                </button>
+              )}
+              {identifies && checkedRows.some((r) => !r.sold) && (
+                <button
+                  className="btn px-2 py-1 text-xs"
+                  onClick={() => setSelling(items.filter((i) => checkedIds.includes(i.id) && !i.sold))}
+                >
+                  <Tag className="h-3.5 w-3.5" /> {t("inventory.sold.mark")}
+                </button>
+              )}
+              {identifies && checkedRows.some((r) => r.sold) && (
+                <button
+                  className="btn px-2 py-1 text-xs"
+                  onClick={() =>
+                    api
+                      .restockItems(checkedRows.filter((r) => r.sold).map((r) => Number(r.key)))
+                      .then((n) => {
+                        setChecked(new Set());
+                        toast(t("inventory.sold.restocked", { count: n }));
+                      })
+                      .catch(toastError)
+                  }
+                >
+                  <Undo2 className="h-3.5 w-3.5" /> {t("inventory.sold.restock")}
+                </button>
+              )}
+              {identifies && (
                 <button
                   className="btn px-2 py-1 text-xs"
                   onClick={() => turnUpright(checkedIds)}
@@ -675,14 +794,7 @@ function SessionView({ id }: { id: string }) {
                 className="btn px-2 py-1 text-xs"
                 disabled={active}
                 title={active ? t("session.bulk.waitUntilFinished") : t("session.bulk.analyseAgainTitle")}
-                onClick={() =>
-                  act(() =>
-                    api.retryItems(id, checkedIds).then(() => {
-                      setChecked(new Set());
-                      return api.runSession(id, false);
-                    }),
-                  )
-                }
+                onClick={() => act(() => analyseAgain(checkedIds).then(() => setChecked(new Set())))}
               >
                 <RotateCcw className="h-3.5 w-3.5" /> {t("session.bulk.analyseAgain")}
               </button>
@@ -745,7 +857,7 @@ function SessionView({ id }: { id: string }) {
               )}
               <span className="flex-1" />
               <label className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-icon" />
                 <input
                   className="input w-52 py-1 pl-7 text-sm"
                   placeholder={t("session.filter.find")}
@@ -776,6 +888,8 @@ function SessionView({ id }: { id: string }) {
               fresh={fresh}
               follow={follow && running && filter === "all" && !sort && !query}
               showSlab={showSlab}
+              widths={widths}
+              onResize={resize}
               cropping={cropping}
               checked={checked}
               onCheck={onCheck}
@@ -784,7 +898,7 @@ function SessionView({ id }: { id: string }) {
               onSort={onSort}
             />
           ) : rows.length > 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-slate-500">
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-faint">
               {filter === "review" && !query ? t("session.empty.nothingToReview") : t("session.empty.noMatch")}
               <button
                 className="btn"
@@ -797,7 +911,7 @@ function SessionView({ id }: { id: string }) {
               </button>
             </div>
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-slate-500">
+            <div className="flex h-full items-center justify-center text-sm text-faint">
               {running ? t("session.empty.waiting") : t("session.empty.noCards")}
             </div>
           )}
@@ -813,6 +927,11 @@ function SessionView({ id }: { id: string }) {
           onPrev={step(-1)}
           onNext={step(1)}
           cropping={cropping}
+          extra={
+            identifies && detail.idType ? (
+              <CardStock card={detail} collections={inventory?.collections ?? []} />
+            ) : undefined
+          }
           onFindListings={
             ebaySearch && detail.idType && (detail.name || detail.fullName)
               ? (site: string) => api.findEbayListings(detail.id, undefined, site).then(showDetail)
@@ -838,17 +957,19 @@ function SessionView({ id }: { id: string }) {
             setSelected(null);
             setDetail(null);
           }}
-          onRetry={
-            detail.status === "error" && !active
-              ? () => act(() => api.retryItems(id, [detail.id]).then(() => api.runSession(id, false)))
-              : undefined
-          }
+          onRetry={detail.status === "error" && !active ? () => act(() => analyseAgain([detail.id])) : undefined}
           ebay={
             detail.ebay && (
               <EbaySection
                 listing={detail.ebay}
                 busy={!!ebayJob || active}
-                onPublish={() => setPublishing({ ids: [detail.id], count: 1 })}
+                onPublish={() =>
+                  setPublishing({
+                    ids: [detail.id],
+                    count: 1,
+                    scheduled: detail.ebay?.status === "scheduled" ? (detail.ebay.startsAt ?? "") : null,
+                  })
+                }
                 onRemove={() => act(() => api.ebayRemove(id, [detail.id]))}
               />
             )
@@ -866,15 +987,13 @@ function SessionView({ id }: { id: string }) {
       )}
 
       {publishing && (
-        <ConfirmDialog
-          title={t("session.publish.title")}
-          confirm={t("session.publish.confirm", { count: publishing.count })}
-          danger={false}
+        <EbayPublishDialog
+          sessionId={id}
+          ids={publishing.ids}
+          count={publishing.count}
+          scheduled={publishing.scheduled}
           onClose={() => setPublishing(null)}
-          onConfirm={() => api.ebayPublish(id, publishing.ids ?? undefined)}
-        >
-          {t("session.publish.text", { count: publishing.count })}
-        </ConfirmDialog>
+        />
       )}
 
       {deleting && (
@@ -889,15 +1008,25 @@ function SessionView({ id }: { id: string }) {
         </ConfirmDialog>
       )}
 
+      {collecting && (
+        <CollectionDialog
+          itemIds={collecting}
+          collections={inventory?.collections ?? []}
+          onClose={() => setCollecting(null)}
+          onDone={() => setChecked(new Set())}
+        />
+      )}
+      {selling && <SoldDialog cards={selling} onClose={() => setSelling(null)} onDone={() => setChecked(new Set())} />}
+
       {locating && (
-        <RenameDialog
+        <LabelDialog
           title={t("session.location.title", { count: locating.length })}
-          initial=""
           hint={t("session.location.hint")}
           confirm={t("session.location.confirm")}
+          suggestions={inventory?.locations ?? []}
           onClose={() => setLocating(null)}
           onSave={(location) =>
-            api.locateItems(id, locating, location).then((n) => {
+            groupByName("location", locating, location).then((n) => {
               setChecked(new Set());
               toast(t("session.toast.located", { count: n, location: location.trim() }));
             })
@@ -962,7 +1091,7 @@ function AgentBanner({ prompt, children }: { prompt: string; children: ReactNode
       .catch(toastError);
   return (
     <div className="mt-2 flex items-start gap-2 rounded-md bg-accent/5 px-3 py-2 text-sm text-slate-700 dark:bg-accent/10 dark:text-slate-200">
-      <Bot className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+      <Bot className="mt-0.5 h-4 w-4 shrink-0 text-accent dark:text-blue-400" />
       <span className="flex-1">{children}</span>
       <button
         className="btn btn-ghost -my-1 shrink-0 px-1.5"
@@ -976,40 +1105,31 @@ function AgentBanner({ prompt, children }: { prompt: string; children: ReactNode
   );
 }
 
-function jobLabels(): Record<EbayProgress["action"], string> {
-  return {
-    drafts: t("session.ebay.job.drafts"),
-    publish: t("session.ebay.job.publish"),
-    refresh: t("session.ebay.job.refresh"),
-    remove: t("session.ebay.job.remove"),
-    "": t("session.ebay.job.working"),
-  };
-}
-
 /** The session's cards on eBay, or the job running for them. */
 function EbayStatus({ session, job }: { session: Session; job: EbayProgress | null }) {
   const t = useT();
-  const { ebayDrafts, ebayListed, ebaySold } = session.counts;
-  if (!job && !session.ebayError && ebayDrafts + ebayListed + ebaySold === 0) return null;
+  const { ebayDrafts, ebayScheduled, ebayListed, ebaySold } = session.counts;
+  if (!job && !session.ebayError && ebayDrafts + ebayScheduled + ebayListed + ebaySold === 0) return null;
   const parts = [
     ebayDrafts > 0 && t("session.ebay.drafts", { count: ebayDrafts }),
+    ebayScheduled > 0 && t("session.ebay.scheduled", { count: ebayScheduled }),
     ebayListed > 0 && t("session.ebay.listed", { count: ebayListed }),
     ebaySold > 0 && t("session.ebay.sold", { count: ebaySold }),
   ].filter(Boolean);
   return (
     <span
-      className={clsx("flex items-center gap-1", session.ebayError && !job && "text-amber-600")}
+      className={clsx("flex items-center gap-1", session.ebayError && !job && "text-amber-700 dark:text-amber-400")}
       title={session.ebayError ?? undefined}
     >
       <Store className="h-3.5 w-3.5" />
       {job ? (
         <>
           {job.total > 0
-            ? t("session.ebay.runningProgress", { job: jobLabels()[job.action], done: job.done, total: job.total })
-            : t("session.ebay.running", { job: jobLabels()[job.action] })}
+            ? t("session.ebay.runningProgress", { job: ebayJobLabels()[job.action], done: job.done, total: job.total })
+            : t("session.ebay.running", { job: ebayJobLabels()[job.action] })}
           {job.action !== "refresh" && (
             <button
-              className="ml-1 text-slate-400 hover:text-slate-700"
+              className="ml-1 text-icon hover:text-slate-700"
               onClick={() => api.ebayCancel(session.id)}
               title={t("session.ebay.stop")}
               aria-label={t("session.ebay.stopLabel")}
@@ -1024,7 +1144,7 @@ function EbayStatus({ session, job }: { session: Session; job: EbayProgress | nu
             status: session.ebayError ?? (parts.join(" · ") || t("session.ebay.nothingListed")),
           })}
           <button
-            className="ml-1 text-slate-400 hover:text-slate-700"
+            className="ml-1 text-icon hover:text-slate-700"
             onClick={() => api.ebayRefresh(session.id, true).catch(() => {})}
             title={t("session.ebay.check")}
             aria-label={t("session.ebay.checkLabel")}
@@ -1054,7 +1174,7 @@ function EditableTitle({ name, onRename }: { name: string; onRename: (name: stri
         title={t("session.title.rename")}
       >
         <h1 className="truncate text-lg font-semibold">{name}</h1>
-        <Pencil className="h-3.5 w-3.5 shrink-0 text-slate-400 opacity-0 group-hover:opacity-100" />
+        <Pencil className="h-3.5 w-3.5 shrink-0 text-icon opacity-0 group-hover:opacity-100" />
       </button>
     );
   const finish = () => {

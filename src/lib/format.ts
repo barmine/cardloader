@@ -1,12 +1,30 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { locale, t } from "../i18n";
 import { USUAL_TITLE } from "./api";
-import type { Engine, GradingMode, IdMode, Money, Prices, SessionOptions, SourceKind, Stage, Task } from "./api";
+import type {
+  Engine,
+  GradingMode,
+  IdMode,
+  LlmService,
+  LlmSettings,
+  Money,
+  Prices,
+  SessionOptions,
+  SourceKind,
+  Stage,
+  Task,
+} from "./api";
 
 /** A price in its currency (US dollars unless said: Ximilar's are), written the way the app's language writes
  * amounts. */
 export function price(value: number | null | undefined, currency = "USD"): string {
   return value == null ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency }).format(value);
+}
+
+/** How a price field marks its currency: "$", "€", "CHF". */
+export function currencySymbol(currency: string): string {
+  const parts = new Intl.NumberFormat(locale(), { style: "currency", currency, currencyDisplay: "narrowSymbol" });
+  return parts.formatToParts(0).find((p) => p.type === "currency")?.value ?? currency;
 }
 
 /** A price without cents from 100 up: short enough for a range in a table cell. */
@@ -20,8 +38,13 @@ export function shortPrice(value: number, currency = "USD"): string {
 
 /** Totals by currency, the largest first ("$1,234.00 · €56.00"); "—" when there are none. */
 export function amounts(values: Money[] | null | undefined): string {
+  return amountLines(values).join(" · ");
+}
+
+/** The same totals one per currency ("—" when none), for a narrow place that shows each on its own line. */
+export function amountLines(values: Money[] | null | undefined): string[] {
   const shown = (values ?? []).filter((m) => m.total > 0);
-  return shown.length ? shown.map((m) => price(m.total, m.currency)).join(" · ") : "—";
+  return shown.length ? shown.map((m) => price(m.total, m.currency)) : ["—"];
 }
 
 /** Totals by currency added up (sessions' values on the Dashboard), the largest first. */
@@ -74,6 +97,23 @@ export function dateTime(iso: string | null | undefined): string {
   return d.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** A day without its time of day, as the language writes it. */
+export function day(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(locale(), { dateStyle: "medium" });
+}
+
+/** Today here, as a date field holds it (`2026-12-10`). */
+export function today(now = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+/** Orders names as shelves are walked: "Box 2" before "Box 10", whatever the case (`db::natural_order`). */
+export const byShelf = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
 /** "45s", "3m 20s", "1h 5m". */
 export function duration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "—";
@@ -118,7 +158,26 @@ export function bytes(n: number): string {
 // Functions, not constants: the labels follow the app's language.
 
 export function engineLabels(): Record<Engine, string> {
-  return { ximilar: t("status.engine.ximilar"), local: t("status.engine.local"), agent: t("status.engine.agent") };
+  return {
+    ximilar: t("status.engine.ximilar"),
+    local: t("status.engine.local"),
+    agent: t("status.engine.agent"),
+    llm: t("status.engine.llm"),
+  };
+}
+
+export const LLM_SERVICES: LlmService[] = ["openai", "claude", "openrouter"];
+/** The services' own names: the same in every language. */
+export const LLM_NAMES: Record<LlmService, string> = { openai: "OpenAI", claude: "Claude", openrouter: "OpenRouter" };
+
+/** The model Settings keep for a service (`LlmSettings::model`). */
+export function llmModelOf(llm: LlmSettings, service: LlmService): string {
+  return llm[`${service}Model`];
+}
+
+/** What does a task of this session: its engine, by name where that is an LLM service. */
+export function engineNameIn(o: Pick<SessionOptions, "llmService">, engine: Engine): string {
+  return engine === "llm" ? LLM_NAMES[o.llmService ?? "openai"] : engineLabels()[engine];
 }
 
 export function idModeLabels(): Record<IdMode, string> {
@@ -141,8 +200,8 @@ export function taskLabels(): Record<Task, string> {
 }
 
 /** What does the session's work. `engine: agent` means an agent only for identification: a session that doesn't
- * identify reads it as Ximilar (`SessionOptions::agent`). Prices and crops have their own (`pricesOf`,
- * `cropEngineOf`). */
+ * identify reads it as Ximilar (`SessionOptions::agent`). Prices, grading and crops have their own (`pricesOf`,
+ * `gradeEngineOf`, `cropEngineOf`). */
 export function engineOf(o: Pick<SessionOptions, "task" | "engine">): Engine {
   return o.engine === "agent" && o.task !== "identify" ? "ximilar" : o.engine;
 }
@@ -159,20 +218,20 @@ export function titleChosen(o: Pick<SessionOptions, "titleTemplate">): boolean {
 }
 
 /** Who identifies the cards writes their listing titles too (`SessionOptions::writes_titles`): the local model, or an
- * AI agent where no chosen template makes them. Never Ximilar. */
+ * AI agent or LLM service where no chosen template makes them. Never Ximilar. */
 export function writesTitlesOf(o: Pick<SessionOptions, "task" | "engine" | "writeTitles" | "titleTemplate">): boolean {
   if (!o.writeTitles || o.task !== "identify") return false;
-  return o.engine === "agent" ? !titleChosen(o) : o.engine === "local";
+  return o.engine === "agent" || o.engine === "llm" ? !titleChosen(o) : o.engine === "local";
 }
 
-/** What grades the cards (`SessionOptions::grade_engine`): an agent never does, Ximilar grades for it. */
+/** What grades the cards (`SessionOptions::grade_engine`): an AI agent only where the session says so. One an agent
+ * identifies that names no grade engine is from before agents graded, and grades with Ximilar. */
 export function gradeEngineOf(o: Pick<SessionOptions, "engine" | "gradeEngine">): Engine {
-  const engine = o.gradeEngine ?? o.engine;
-  return engine === "agent" ? "ximilar" : engine;
+  return o.gradeEngine ?? (o.engine === "agent" ? "ximilar" : o.engine);
 }
 
 /** What crops the cards (`SessionOptions::crop_engine`): Ximilar unless the session says otherwise, whatever
- * identifies. The local model or an AI agent gives the corners and Cardloader cuts the card. */
+ * identifies. The local model, an LLM service or an AI agent gives the corners and Cardloader cuts the card. */
 export function cropEngineOf(o: Pick<SessionOptions, "cropEngine">): Engine {
   return o.cropEngine ?? "ximilar";
 }
@@ -212,15 +271,35 @@ export function pricedByAgent(prices: Prices): boolean {
 
 /** Everything of a session that is an AI agent's to do: one of these names the prompt asking for all of it. */
 export type AgentTasks =
-  "identify" | "price" | "crop" | "identifyPrice" | "identifyCrop" | "priceCrop" | "identifyPriceCrop";
+  | "identify"
+  | "price"
+  | "grade"
+  | "crop"
+  | "identifyPrice"
+  | "identifyGrade"
+  | "identifyCrop"
+  | "priceGrade"
+  | "priceCrop"
+  | "gradeCrop"
+  | "identifyPriceGrade"
+  | "identifyPriceCrop"
+  | "identifyGradeCrop"
+  | "priceGradeCrop"
+  | "identifyPriceGradeCrop";
 
-/** What an AI agent does in the session (identifying, pricing, cropping), or null when nothing. A card goes from one
- * of these to the next, so the agent is asked for all of them at once: asked only to identify, it stops there
- * with the cards waiting for its prices. */
+/** Graded by an AI agent (`SessionOptions::grades_by_agent`). */
+export function gradedByAgent(o: Pick<SessionOptions, "task" | "grading" | "engine" | "gradeEngine">): boolean {
+  return gradingOf(o) !== "off" && gradeEngineOf(o) === "agent";
+}
+
+/** What an AI agent does in the session (identifying, pricing, grading, cropping), or null when nothing. A card goes
+ * from one of these to the next, so the agent is asked for all of them at once: asked only to identify, it stops
+ * there with the cards waiting for its prices. */
 export function agentTasksOf(o: SessionOptions): AgentTasks | null {
   const tasks = [
     agentOf(o) && "identify",
     pricedByAgent(pricesOf(o)) && "price",
+    gradedByAgent(o) && "grade",
     cropsOf(o) && cropEngineOf(o) === "agent" && "crop",
   ].filter((task): task is string => !!task);
   const key = tasks.map((task, i) => (i === 0 ? task : task[0].toUpperCase() + task.slice(1))).join("");
@@ -237,6 +316,15 @@ export function stagesOf(o: SessionOptions): Stage[] {
     gradingOf(o) !== "off" && ("grade" as const),
     cropsOf(o) && ("crop" as const),
   ].filter((s): s is Stage => !!s);
+}
+
+/** Asks an LLM service for something (`SessionOptions::uses_llm`), with the user's key for it. */
+export function usesLlm(o: SessionOptions): boolean {
+  return (
+    (o.task === "identify" && o.engine === "llm") ||
+    (gradingOf(o) !== "off" && gradeEngineOf(o) === "llm") ||
+    (cropsOf(o) && cropEngineOf(o) === "llm")
+  );
 }
 
 /** Calls the Ximilar API for something (`SessionOptions::uses_api`): a session whose stages all run elsewhere (on

@@ -1,7 +1,7 @@
 // The first-run setup: the app's language, what to do with the cards (identify, only grade or only crop), then the
 // questions that task needs; the answers become the defaults of new sessions (lib/setup.ts).
 
-import { openLink } from "../lib/open";
+import { openLink, ximilarApp, ximilarSignUp } from "../lib/open";
 import clsx from "clsx";
 import {
   ArrowLeft,
@@ -116,10 +116,21 @@ export default function SetupWizard({ settings }: { settings: SettingsView }) {
         placeholder={settings.tokenSet ? t("wizard.engine.tokenSaved") : t("wizard.engine.tokenPaste")}
         onChange={(e) => setToken(e.target.value)}
       />
-      <p className="mt-1.5 text-xs text-slate-500">
+      <p className="mt-1.5 text-xs text-faint">
         {rich(t("wizard.engine.tokenHelp"), {
           link: (text) => (
-            <button className="text-accent underline" onClick={() => openLink("https://app.ximilar.com")}>
+            <button
+              className="text-accent dark:text-blue-400 underline"
+              onClick={() => openLink(ximilarApp("setup-wizard"))}
+            >
+              {text}
+            </button>
+          ),
+          signup: (text) => (
+            <button
+              className="text-accent dark:text-blue-400 underline"
+              onClick={() => openLink(ximilarSignUp("setup-wizard-trial"))}
+            >
               {text}
             </button>
           ),
@@ -131,12 +142,10 @@ export default function SetupWizard({ settings }: { settings: SettingsView }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-slate-50 dark:bg-slate-950">
       <header className="flex items-center gap-3 px-8 py-5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-rail text-white">
-          <Logo className="h-7 w-7" />
-        </span>
+        <Logo className="h-9 w-9 shrink-0" />
         <div className="flex-1">
           <div className="font-semibold">{t("wizard.title")}</div>
-          <div className="text-xs text-slate-500">{t("wizard.progress", { step: index + 1, steps: steps.length })}</div>
+          <div className="text-xs text-faint">{t("wizard.progress", { step: index + 1, steps: steps.length })}</div>
         </div>
         <button className="btn btn-ghost" onClick={skip} disabled={busy}>
           {t("common.skip")}
@@ -359,7 +368,7 @@ function Question({ title, text, children }: { title: string; text?: string; chi
   return (
     <section>
       <h1 className="text-2xl font-semibold">{title}</h1>
-      {text && <p className="mt-1 text-slate-500">{text}</p>}
+      {text && <p className="mt-1 text-faint">{text}</p>}
       <div className="mt-6">{children}</div>
     </section>
   );
@@ -402,7 +411,7 @@ function Tile({
         selected
           ? "border-accent ring-2 ring-accent/20"
           : "border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700",
-        locked && "cursor-default opacity-80",
+        locked && "cursor-default",
       )}
     >
       {media && <span className="mt-0.5 flex">{media}</span>}
@@ -410,7 +419,7 @@ function Tile({
         <span
           className={clsx(
             "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
-            selected ? "bg-accent/10 text-accent" : "bg-slate-100 text-slate-500 dark:bg-slate-800",
+            selected ? "bg-accent/10 text-accent dark:text-blue-400" : "bg-slate-100 text-faint dark:bg-slate-800",
           )}
         >
           <Icon className="h-5 w-5" />
@@ -418,13 +427,13 @@ function Tile({
       )}
       <span className="min-w-0 flex-1">
         <span className={clsx("block font-medium", compact && "text-sm")}>{label}</span>
-        {hint && <span className="mt-0.5 block text-sm text-slate-500">{hint}</span>}
-        {locked && <span className="mt-0.5 block text-xs text-slate-400">{t("wizard.alwaysIncluded")}</span>}
+        {hint && <span className="mt-0.5 block text-sm text-faint">{hint}</span>}
+        {locked && <span className="mt-0.5 block text-xs text-faint">{t("wizard.alwaysIncluded")}</span>}
       </span>
       {selected ? (
-        <CheckCircle2 className="h-5 w-5 shrink-0 text-accent" />
+        <CheckCircle2 className="h-5 w-5 shrink-0 text-accent dark:text-blue-400" />
       ) : (
-        <Circle className="h-5 w-5 shrink-0 text-slate-300 dark:text-slate-600" />
+        <Circle className="h-5 w-5 shrink-0 text-icon" />
       )}
     </button>
   );

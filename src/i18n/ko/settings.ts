@@ -20,16 +20,18 @@ const messages: Messages<typeof en> = {
   tabs: {
     ximilar: "Ximilar API",
     models: "로컬 모델",
+    llm: "LLM 서비스",
     sessions: "새 세션",
     ebay: "판매",
     scanner: "스캐너",
     agents: "AI 에이전트",
     shortcuts: "키보드 단축키",
+    backup: "백업",
     about: "정보",
   },
   ximilar: {
     title: "Ximilar API",
-    text: "Cardloader는 사용자의 토큰으로 Ximilar Collectibles Recognition 및 Card Grading API를 호출합니다. 토큰은 <link>Ximilar App</link>의 프로필에서 찾을 수 있습니다.",
+    text: "Cardloader는 사용자의 토큰으로 Ximilar Collectibles Recognition 및 Card Grading API를 호출합니다. 토큰은 <link>Ximilar App</link>의 프로필에서 찾을 수 있습니다. 아직 계정이 없나요? <signup>가입하기</signup> – Collectibles Recognition에는 Business 플랜 또는 체험판이 필요합니다.",
     token: "API 토큰",
     tokenPlaceholder: "API 토큰을 붙여 넣으세요",
     saveToken: "토큰 저장",
@@ -50,6 +52,21 @@ const messages: Messages<typeof en> = {
   models: {
     title: "로컬 모델",
     text: "이 컴퓨터에서 무료로, 오프라인으로 카드를 식별하는 비전 모델입니다. 큰 모델일수록 작은 글씨를 더 잘 읽지만 느리고 메모리를 더 많이 사용합니다. Ximilar 세션에서 <b>⋯ → 로컬 모델과 비교…</b>를 사용하면 각 모델이 내 카드를 얼마나 잘 읽는지 볼 수 있습니다. 선택한 모델이 새 세션에 사용됩니다.",
+  },
+  llm: {
+    title: "LLM 서비스",
+    text: "OpenAI, Claude, OpenRouter의 모델로 API와 내 키를 사용해 카드를 식별, 그레이딩하고 자릅니다. 새 세션에서 <b>LLM 서비스(API)</b>를 선택하세요. 카드 이미지는 서비스로 전송되며, 요금은 토큰 단위로 내 계정에 청구됩니다.",
+    service: "새 세션의 시작 서비스",
+    key: "API 키",
+    keyPlaceholder: "{service} API 키를 붙여 넣으세요",
+    getKey: "키 받기",
+    test: "키 테스트",
+    works: { other: "키가 작동합니다: 모델 {count}개" },
+    model: "기본 모델",
+    modelHint: "세션에서 다른 모델을 지정하지 않으면 사용됩니다.",
+    openrouterHint: "키 하나로 여러 회사의 모델을 사용합니다.",
+    keySaved: "API 키 저장됨",
+    unsaved: "이 키는 아직 저장되지 않았습니다.",
   },
   sessions: {
     identification: "식별",
@@ -81,7 +98,11 @@ const messages: Messages<typeof en> = {
     saveCrops: "잘라낸 이미지도 저장",
     agentTitle: "AI 에이전트",
     agentText:
-      "AI 에이전트에서 연결한 Claude 등이 이미지로 카드를 읽고, 가격 책정과 자르기도 할 수 있습니다. 그레이딩은 Ximilar 또는 로컬 모델을 사용합니다.",
+      "AI 에이전트에서 연결한 Claude 등이 이미지로 카드를 읽고, 가격 책정, 그레이딩, 자르기도 할 수 있습니다. 그레이딩은 새 세션의 그레이딩 탭에서 에이전트를 고르지 않으면 Ximilar를 사용합니다.",
+    llmTitle: "LLM 서비스",
+    llmText:
+      "OpenAI, Claude 또는 OpenRouter를 내 API 키로 사용합니다. 대형 모델이 이미지로 각 카드를 읽고, 그레이딩과 자르기도 할 수 있습니다. 요금은 서비스가 토큰 단위로 청구합니다. 가격과 후보는 없습니다.",
+    llmUses: "새 세션은 {service}의 {model} 모델을 사용합니다. <link>LLM 서비스에서 변경</link>",
   },
   scanner: {
     title: "스캐너",
@@ -128,7 +149,7 @@ const messages: Messages<typeof en> = {
       delete: "삭제",
       deleteHint: "카드와 세션(Cards Cloud 포함)",
       market: "마켓플레이스",
-      marketHint: "eBay 초안, 리스팅 게시 및 제거; Whatnot 및 Shopify 내보내기(사진 업로드)",
+      marketHint: "eBay 리스팅 준비, 게시 및 제거; Whatnot 및 Shopify 내보내기(사진 업로드)",
       settings: "설정",
       settingsHint: "새 세션 기본값(토큰과 키는 제외)",
       web: "인터넷 검색",
@@ -142,7 +163,7 @@ const messages: Messages<typeof en> = {
     saveToStart: "저장하면 시작됩니다.",
     instructions: {
       label: "내 지시사항",
-      hint: "모든 세션에서 에이전트가 식별, 가격 책정 또는 자르기를 하는 카드마다 함께 전달됩니다. 세션마다 지시사항을 더할 수 있습니다.",
+      hint: "모든 세션에서 에이전트가 식별, 가격 책정, 그레이딩 또는 자르기를 하는 카드마다 함께 전달됩니다. 세션마다 지시사항을 더할 수 있습니다.",
       placeholder:
         "예: 패럴렐은 카드의 마감이나 시리얼 번호로 보일 때만, 세트 체크리스트의 이름으로 쓰세요(Green Wave, Blue Refractor). 디자인의 색으로 정하지 마세요.",
     },
@@ -183,6 +204,67 @@ const messages: Messages<typeof en> = {
   },
   language: {
     text: "Cardloader 화면의 언어입니다. 내보내기, 카드 이름, Ximilar의 메시지는 그대로 유지됩니다.",
+  },
+  appearance: {
+    title: "모양",
+    text: "라이트, 다크 또는 컴퓨터 설정에 맞춥니다.",
+    system: "컴퓨터 설정과 같게",
+    light: "라이트",
+    dark: "다크",
+  },
+  backup: {
+    title: "모두 백업",
+    text: "Cardloader가 보관하는 모든 것을 파일 하나에 담습니다: 세션, 카드, 컬렉션, 상자, 판매 기록, 설정, 카드로 만든 이미지. 안전한 곳에 보관하거나 다른 컴퓨터에서 복원하세요.",
+    originals: "내 이미지도 포함",
+    originalsHint:
+      "카드를 읽어 온 내 폴더의 파일입니다. 다른 컴퓨터에서는 자르기, 내보내기, eBay 이미지에 필요합니다. 없어도 카드 미리보기는 표시됩니다. 백업이 더 커집니다.",
+    save: "백업 저장…",
+    starting: "시작하는 중…",
+    files: "{done} / {total} 파일",
+    saved: "백업을 저장했습니다 ({size})",
+    show: "폴더에서 보기",
+    notIncluded:
+      "백업에 들어가지 않는 것: API 토큰, eBay 로그인 및 기타 키(다른 컴퓨터에서 다시 입력하세요), 내려받은 로컬 모델, 내 폴더에 저장한 자른 이미지.",
+    restore: {
+      title: "백업 복원",
+      text: "이 컴퓨터의 Cardloader에 있는 모든 것을 백업의 내용으로 바꿉니다. 완료하려면 Cardloader가 다시 시작됩니다.",
+      choose: "백업 선택…",
+      confirmTitle: "이 백업을 복원할까요?",
+      made: "만든 날짜",
+      version: "Cardloader 버전",
+      sessions: "세션",
+      cards: "카드",
+      pictures: "파일",
+      withOriginals: "{files} + 내 이미지 {originals}",
+      size: "크기",
+      warning:
+        "지금 이 컴퓨터에 있는 모든 세션, 카드, 설정이 바뀌며 되돌릴 수 없습니다. 필요할 수 있다면 먼저 백업을 저장하세요. 이 컴퓨터의 API 토큰과 기타 키는 그대로 남습니다.",
+      confirm: "모두 바꾸고 다시 시작",
+      restarting: "Cardloader를 다시 시작하는 중…",
+    },
+    clear: {
+      title: "모든 데이터 삭제",
+      text: "이 컴퓨터의 Cardloader에서 모든 세션과 카드를, Cardloader가 만든 이미지와 함께 삭제합니다. 채팅의 대화도 삭제됩니다. 설정, API 토큰과 기타 키는 그대로 남습니다.",
+      choose: "모든 데이터 삭제…",
+      confirmTitle: "모든 데이터를 삭제할까요?",
+      groups: "컬렉션 및 상자",
+      chats: "대화",
+      onEbay: "eBay에 리스팅이 있는 카드",
+      alsoGroups: "컬렉션과 상자도 삭제",
+      groupsKept: "카드 없이 그대로 남습니다.",
+      warning:
+        "이 컴퓨터에 있는 모든 세션, 카드, 판매 기록이 삭제되며 되돌릴 수 없습니다. 필요할 수 있다면 먼저 백업을 저장하세요. 내 이미지 폴더는 건드리지 않으며, Cards Cloud의 사본도 그대로 남습니다.",
+      running: "실행 중인 세션은 먼저 중지됩니다.",
+      ebay: {
+        other:
+          "카드 {count}장에 eBay 리스팅(게시되지 않음, 예약됨 또는 등록됨)이 있습니다. 리스팅은 eBay에 남지만 Cardloader에서는 더 이상 변경하거나 종료할 수 없습니다. 종료하려면 먼저 마켓 페이지에서 eBay에서 제거하세요.",
+      },
+      leaveListings: "그래도 삭제하고 리스팅은 eBay에 남기기",
+      nothing: "삭제할 것이 없습니다.",
+      confirm: "모두 삭제",
+      deleting: "삭제 중…",
+      done: "모든 데이터를 삭제했습니다.",
+    },
   },
   shortcuts: {
     text: "어디서나 ?를 누르면 볼 수 있습니다. macOS에서는 Command 키(⌘), Windows와 Linux에서는 Ctrl을 사용합니다.",
@@ -228,10 +310,17 @@ const messages: Messages<typeof en> = {
       sandbox: "샌드박스",
       sandboxHint: "테스트 리스팅",
       appId: "App ID(Client ID)",
+      appIdInfo:
+        "키셋의 공개 이름입니다. developer.ebay.com에서 Application Keys를 열면 여기서 선택한 환경의 키셋에 App ID(Client ID)로 표시됩니다.",
       ruName: "RuName(eBay Redirect URL 이름)",
+      ruNameInfo:
+        "키셋의 로그인 설정 이름으로, Cardloader가 계정을 연결할 때 필요합니다. 웹 주소가 아닙니다. developer.ebay.com에서 Application Keys › User Tokens › Get a Token from eBay via Your Application을 열고 eBay Redirect URL을 추가하면 그곳에 RuName이 표시됩니다.",
       certId: "Cert ID(Client Secret)",
+      certIdInfo:
+        "키셋의 비밀 값으로, 비밀번호와 같습니다. 다른 사람과 공유하지 마세요. developer.ebay.com에서 Application Keys를 열면 같은 키셋에 Cert ID(Client Secret)로 표시됩니다.",
       certPlaceholder: "Cert ID를 붙여 넣으세요",
       certNote: "API 토큰과 함께 보관됩니다. 키를 바꾸면 eBay 연결이 해제됩니다.",
+      unsaved: "위의 키가 아직 저장되지 않았습니다.",
       search:
         "이 키로 나와 AI 에이전트가 카드의 eBay 판매 중 목록을 검색해 가격대를 알 수도 있습니다. eBay 로그인은 필요 없습니다.",
       searchSite: "가격 검색 사이트",
@@ -255,7 +344,10 @@ const messages: Messages<typeof en> = {
     },
     listings: {
       title: "리스팅",
-      text: "새 리스팅에 사용되는 설정입니다. 카드는 eBay US(EBAY_US)에 미국 달러로, 한 장씩, 판매될 때까지 고정 가격으로 등록됩니다.",
+      text: "새 리스팅에 사용되는 설정입니다. 카드는 여기서 고른 사이트에 그 사이트의 통화로, 한 장씩, 판매될 때까지 고정 가격으로 등록됩니다.",
+      site: "판매 사이트",
+      siteHint:
+        "리스팅은 그 사이트의 언어로 작성되고 그 통화로 가격이 매겨집니다. 배송·결제·반품 정책은 사이트마다 따로 있으니 다른 사이트에서는 다시 고르세요.",
       loading: "eBay 계정을 불러오는 중…",
       policiesOff:
         "이 계정은 비즈니스 정책이 꺼져 있습니다. 리스팅에는 정책이 필요합니다. 정책을 켠 다음 Seller Hub에서 배송, 결제, 반품 정책을 만드세요.",
@@ -271,6 +363,14 @@ const messages: Messages<typeof en> = {
       addLocation: "위치 추가",
       reload: "정책 다시 불러오기",
       reloadHint: "eBay에서 정책을 바꿨다면 여기서 다시 불러온 다음 저장하세요.",
+    },
+    description: {
+      title: "리스팅 설명",
+      text: "모든 eBay 리스팅의 설명에 들어가는 내용입니다. 비워 두면 Cardloader가 작성합니다(제목, 카드에 대해 알려진 내용, 사진이 판매되는 실제 카드라는 안내). 배송, 반품, 인사말을 추가하려면 직접 작성하세요. 개별 리스팅은 마켓 페이지의 리스팅 옵션에서 자체 설명을 가질 수 있습니다.",
+      placeholder:
+        "비워 두면 Cardloader의 설명이 사용됩니다. 예:\n\n슬리브와 탑로더에 넣어 영업일 기준 1일 이내에 발송합니다.\n\n{details}",
+      changed:
+        "저장한 뒤에도 이미 eBay에 있는 리스팅은 마켓 페이지에서 업데이트할 때까지 설명을 유지하며, 그곳에 변경됨으로 표시됩니다.",
     },
     hosting: {
       title: "사진 호스팅",

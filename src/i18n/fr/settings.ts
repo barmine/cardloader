@@ -20,16 +20,18 @@ const messages: Messages<typeof en> = {
   tabs: {
     ximilar: "API Ximilar",
     models: "Modèles locaux",
+    llm: "Services LLM",
     sessions: "Nouvelles sessions",
     ebay: "Vente",
     scanner: "Scanner",
     agents: "Agents IA",
     shortcuts: "Raccourcis clavier",
+    backup: "Sauvegarde",
     about: "À propos",
   },
   ximilar: {
     title: "API Ximilar",
-    text: "Cardloader appelle les API Collectibles Recognition et Card Grading de Ximilar avec votre jeton. Vous le trouverez dans l’<link>Ximilar App</link>, sous votre profil.",
+    text: "Cardloader appelle les API Collectibles Recognition et Card Grading de Ximilar avec votre jeton. Vous le trouverez dans l’<link>Ximilar App</link>, sous votre profil. Pas encore de compte ? <signup>Inscrivez-vous</signup> – Collectibles Recognition nécessite le plan Business ou un essai.",
     token: "Jeton API",
     tokenPlaceholder: "Collez votre jeton API",
     saveToken: "Enregistrer le jeton",
@@ -50,6 +52,21 @@ const messages: Messages<typeof en> = {
   models: {
     title: "Modèles locaux",
     text: "Des modèles de vision qui identifient les cartes sur cet ordinateur, gratuitement et hors ligne. Les plus grands lisent mieux les petits caractères mais sont plus lents et demandent plus de mémoire ; <b>⋯ → Comparer avec un modèle local…</b> sur une session Ximilar montre les résultats de chacun sur vos cartes. Le modèle choisi est celui qu’utilisent les nouvelles sessions.",
+  },
+  llm: {
+    title: "Services LLM",
+    text: "Identifiez, gradez et recadrez les cartes avec un modèle d’OpenAI, de Claude ou d’OpenRouter, par son API et avec votre propre clé : choisissez <b>Service LLM (API)</b> dans Nouvelle session. Les images des cartes sont envoyées au service, qui facture votre compte au token.",
+    service: "Les nouvelles sessions commencent avec",
+    key: "Clé API",
+    keyPlaceholder: "Collez votre clé API {service}",
+    getKey: "Obtenir une clé",
+    test: "Tester la clé",
+    works: { one: "La clé fonctionne : {count} modèle", other: "La clé fonctionne : {count} modèles" },
+    model: "Modèle par défaut",
+    modelHint: "Utilisé si la session n’en indique pas d’autre.",
+    openrouterHint: "Une seule clé pour les modèles de nombreuses entreprises.",
+    keySaved: "clé API enregistrée",
+    unsaved: "Cette clé n’est pas encore enregistrée.",
   },
   sessions: {
     identification: "Identification",
@@ -81,7 +98,11 @@ const messages: Messages<typeof en> = {
     saveCrops: "Enregistrer aussi les cartes détourées",
     agentTitle: "Agent IA",
     agentText:
-      "Claude ou un autre agent connecté dans Agents IA lit chaque carte d’après ses images, et peut aussi en fixer le prix et la recadrer. La gradation passe par Ximilar ou le modèle local.",
+      "Claude ou un autre agent connecté dans Agents IA lit chaque carte d’après ses images, et peut aussi en fixer le prix, la grader et la recadrer. La gradation passe par Ximilar, sauf si vous choisissez l’agent dans l’onglet Grader de Nouvelle session.",
+    llmTitle: "Service LLM",
+    llmText:
+      "OpenAI, Claude ou OpenRouter, avec votre propre clé API : un grand modèle lit chaque carte d’après ses images, et peut aussi la grader et la recadrer. Le service vous facture au token ; pas de prix ni de candidats.",
+    llmUses: "Les nouvelles sessions utilisent {service} avec {model}. <link>Le changer dans Services LLM</link>",
   },
   scanner: {
     title: "Scanner",
@@ -129,7 +150,7 @@ const messages: Messages<typeof en> = {
       deleteHint: "cartes et sessions, y compris dans Cards Cloud",
       market: "Places de marché",
       marketHint:
-        "brouillons eBay, publication et retrait d’annonces ; exports Whatnot et Shopify (ils envoient des images)",
+        "préparation, publication et retrait d’annonces eBay ; exports Whatnot et Shopify (ils envoient des images)",
       settings: "Réglages",
       settingsHint: "les valeurs par défaut des nouvelles sessions (jamais vos jetons ni vos clés)",
       web: "Chercher sur Internet",
@@ -143,7 +164,7 @@ const messages: Messages<typeof en> = {
     saveToStart: "Enregistrez pour le démarrer.",
     instructions: {
       label: "Vos instructions",
-      hint: "Données à votre agent avec chaque carte qu’il identifie, estime ou recadre, dans toutes les sessions. Une session peut ajouter les siennes.",
+      hint: "Données à votre agent avec chaque carte qu’il identifie, estime, grade ou recadre, dans toutes les sessions. Une session peut ajouter les siennes.",
       placeholder:
         "p. ex. Ne nomme un parallèle que si la finition ou le numéro de série de la carte le montre, comme la checklist du set le nomme (Green Wave, Blue Refractor), pas d’après une couleur du design.",
     },
@@ -184,6 +205,68 @@ const messages: Messages<typeof en> = {
   },
   language: {
     text: "La langue des écrans de Cardloader. Les exports, les noms de cartes et les messages de Ximilar restent tels quels.",
+  },
+  appearance: {
+    title: "Apparence",
+    text: "Clair ou sombre, ou selon le réglage de votre ordinateur.",
+    system: "Comme l’ordinateur",
+    light: "Clair",
+    dark: "Sombre",
+  },
+  backup: {
+    title: "Tout sauvegarder",
+    text: "Un seul fichier avec tout ce que Cardloader conserve : sessions, cartes, collections, boîtes, ventes, réglages et les images qu’il a créées de vos cartes. Gardez-le en lieu sûr ou restaurez-le sur un autre ordinateur.",
+    originals: "Inclure mes propres images",
+    originalsHint:
+      "Les fichiers de vos dossiers à partir desquels les cartes ont été lues. Un autre ordinateur en a besoin pour les recadrages, les exports et les images eBay ; les cartes affichent leurs aperçus sans eux. La sauvegarde est plus volumineuse.",
+    save: "Enregistrer une sauvegarde…",
+    starting: "Démarrage…",
+    files: "{done} fichiers sur {total}",
+    saved: "Sauvegarde enregistrée ({size})",
+    show: "Afficher dans le dossier",
+    notIncluded:
+      "Absents d’une sauvegarde : le jeton API, la connexion eBay et les autres clés (à saisir de nouveau sur un autre ordinateur), les modèles locaux téléchargés et les recadrages enregistrés dans vos propres dossiers.",
+    restore: {
+      title: "Restaurer une sauvegarde",
+      text: "Remplace tout le contenu de Cardloader sur cet ordinateur par celui d’une sauvegarde. Cardloader redémarre pour terminer.",
+      choose: "Choisir une sauvegarde…",
+      confirmTitle: "Restaurer cette sauvegarde ?",
+      made: "Créée le",
+      version: "Version de Cardloader",
+      sessions: "Sessions",
+      cards: "Cartes",
+      pictures: "Fichiers",
+      withOriginals: "{files} + {originals} de vos propres images",
+      size: "Taille",
+      warning:
+        "Toutes les sessions, cartes et réglages de cet ordinateur sont remplacés et ne peuvent pas être récupérés. Enregistrez d’abord une sauvegarde si vous pourriez en avoir besoin. Le jeton API et les autres clés de cet ordinateur restent.",
+      confirm: "Tout remplacer et redémarrer",
+      restarting: "Redémarrage de Cardloader…",
+    },
+    clear: {
+      title: "Supprimer toutes les données",
+      text: "Supprime toutes les sessions et cartes de Cardloader sur cet ordinateur, avec les images qu’il en a faites, ainsi que les conversations du chat. Vos réglages, le jeton API et les autres clés restent.",
+      choose: "Supprimer toutes les données…",
+      confirmTitle: "Supprimer toutes les données ?",
+      groups: "Collections et boîtes",
+      chats: "Conversations",
+      onEbay: "Avec une annonce sur eBay",
+      alsoGroups: "Supprimer aussi les collections et les boîtes",
+      groupsKept: "Elles restent, sans cartes.",
+      warning:
+        "Toutes les sessions, cartes et ventes de cet ordinateur sont supprimées et ne peuvent pas être récupérées. Enregistrez d’abord une sauvegarde si vous pourriez en avoir besoin. Vos propres dossiers d’images ne sont pas modifiés, et les copies dans Cards Cloud restent.",
+      running: "Les sessions en cours sont d’abord arrêtées.",
+      ebay: {
+        one: "{count} carte a une annonce sur eBay (non publiée, programmée ou en ligne). L’annonce reste sur eBay, mais Cardloader ne pourra plus la modifier ni y mettre fin. Pour y mettre fin, retirez-la d’abord d’eBay sur la page Places de marché.",
+        other:
+          "{count} cartes ont une annonce sur eBay (non publiée, programmée ou en ligne). Les annonces restent sur eBay, mais Cardloader ne pourra plus les modifier ni y mettre fin. Pour y mettre fin, retirez-les d’abord d’eBay sur la page Places de marché.",
+      },
+      leaveListings: "Supprimer quand même et laisser les annonces sur eBay",
+      nothing: "Il n’y a rien à supprimer.",
+      confirm: "Tout supprimer",
+      deleting: "Suppression…",
+      done: "Toutes les données ont été supprimées.",
+    },
   },
   shortcuts: {
     text: "Appuyez sur ? n’importe où pour les voir. Sur macOS, ils utilisent la touche Commande (⌘), sur Windows et Linux Ctrl.",
@@ -231,10 +314,17 @@ const messages: Messages<typeof en> = {
       sandbox: "Sandbox",
       sandboxHint: "annonces de test",
       appId: "App ID (Client ID)",
+      appIdInfo:
+        "Le nom public de votre keyset. Sur developer.ebay.com, ouvrez Application Keys : c’est l’App ID (Client ID) du keyset de l’environnement choisi ici.",
       ruName: "RuName (nom de l’eBay Redirect URL)",
+      ruNameInfo:
+        "Le nom des paramètres de connexion de votre keyset ; Cardloader en a besoin pour connecter votre compte. Ce n’est pas une adresse web. Sur developer.ebay.com, ouvrez Application Keys › User Tokens › Get a Token from eBay via Your Application et ajoutez une eBay Redirect URL : le RuName y est indiqué.",
       certId: "Cert ID (Client Secret)",
+      certIdInfo:
+        "Le secret de votre keyset, comme un mot de passe : ne le partagez pas. Sur developer.ebay.com, ouvrez Application Keys : c’est le Cert ID (Client Secret) du même keyset.",
       certPlaceholder: "Collez le Cert ID",
       certNote: "Conservé avec le jeton API ; changer les clés déconnecte eBay.",
+      unsaved: "Les clés ci-dessus ne sont pas encore enregistrées.",
       search:
         "Ces clés vous permettent aussi, à vous et aux agents IA, de chercher les annonces actives d’une carte sur eBay pour sa fourchette de prix : sans connexion à eBay.",
       searchSite: "Chercher les prix sur",
@@ -258,7 +348,10 @@ const messages: Messages<typeof en> = {
     },
     listings: {
       title: "Annonces",
-      text: "Ce qu’utilisent les nouvelles annonces. Les cartes sont mises en vente sur eBay US (EBAY_US), en dollars US, un exemplaire chacune, à prix fixe jusqu’à la vente.",
+      text: "Ce qu’utilisent les nouvelles annonces. Les cartes sont mises en vente sur le site choisi ici, dans sa devise, un exemplaire chacune, à prix fixe jusqu’à la vente.",
+      site: "Vendre sur",
+      siteHint:
+        "Les annonces y sont rédigées dans sa langue, avec un prix dans sa devise. Les politiques d’expédition, de paiement et de retour appartiennent à un site : choisissez-les à nouveau pour un autre.",
       loading: "Chargement de votre compte eBay…",
       policiesOff:
         "Les business policies sont désactivées pour ce compte ; les annonces en ont besoin. Activez-les, puis créez des politiques d’expédition, de paiement et de retour dans Seller Hub.",
@@ -274,6 +367,14 @@ const messages: Messages<typeof en> = {
       addLocation: "Ajouter le lieu",
       reload: "Recharger les politiques",
       reloadHint: "Politiques modifiées sur eBay ? Rechargez-les ici, puis enregistrez.",
+    },
+    description: {
+      title: "Description des annonces",
+      text: "Ce que dit la description de chaque annonce eBay. Laissée vide, Cardloader l’écrit : le titre, ce que l’on sait de la carte, et le fait que les images montrent la carte vendue. Écrivez la vôtre pour ajouter la livraison, les retours ou un mot d’accueil. Une annonce peut avoir la sienne dans ses options, sur la page Places de marché.",
+      placeholder:
+        "Laissez vide pour la description de Cardloader, ou écrivez par exemple :\n\nExpédiée sous pochette et toploader sous un jour ouvré.\n\n{details}",
+      changed:
+        "Après l’enregistrement, les annonces déjà sur eBay gardent leur description jusqu’à ce que vous les mettiez à jour sur la page Places de marché, où elles apparaissent comme modifiées.",
     },
     hosting: {
       title: "Hébergement d’images",

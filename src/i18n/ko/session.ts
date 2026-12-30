@@ -15,7 +15,7 @@ const messages: Messages<typeof en> = {
   upload: "업로드",
   uploadTitle: "이 세션을 Ximilar Cards Cloud에 업로드",
   publishOnEbay: "eBay에 게시",
-  publishOnEbayTitle: "초안을 게시합니다: eBay에 공개됩니다",
+  publishOnEbayTitle: "준비한 리스팅을 게시합니다: 지금 또는 선택한 시간에 eBay에 공개됩니다",
   sellMenu: "카드 등록 또는 내보내기",
   sellExport: "판매 / 내보내기",
   sessionActions: "세션 작업",
@@ -32,6 +32,8 @@ const messages: Messages<typeof en> = {
     cropping: "{count}장 자르는 중",
     pricing: "{count}장 가격 확인 중",
     waitingForAgent: "{count}장이 AI 에이전트 대기 중",
+    tokens: { other: "{count}토큰" },
+    tokensTitle: "이 카드들을 위해 LLM 서비스가 처리한 토큰: 읽음 {input}(질문과 이미지), 작성 {output}",
   },
   cloud: {
     notSynced: "Cards Cloud: 동기화 안 됨",
@@ -90,7 +92,24 @@ const messages: Messages<typeof en> = {
     title: "eBay에 게시하시겠습니까?",
     confirm: { other: "리스팅 {count}개 게시" },
     text: {
-      other: "초안 {count}개가 작성 당시 가격으로 eBay에 공개됩니다. 등록되거나 판매되면 eBay 수수료가 부과됩니다.",
+      other: "리스팅 {count}개가 준비 당시 가격으로 eBay에 공개됩니다. 등록되거나 판매되면 eBay 수수료가 부과됩니다.",
+    },
+    later: "나중에 공개",
+    date: "날짜",
+    time: "시간",
+    laterHint:
+      "그때까지 eBay는 리스팅을 구매자에게 표시하지 않고, 시간이 되면 자동으로 시작합니다. 시작 시간은 최대 3주 후까지 지정할 수 있습니다. 그 전에 리스팅을 변경하려면 여기에서 다시 준비하세요. 앱으로 만든 리스팅은 eBay 사이트에서 편집할 수 없습니다.",
+    schedule: { other: "리스팅 {count}개 예약" },
+    tooSoon: "지금부터 5분 이후의 시간을 선택하세요.",
+    tooLate: "eBay는 최대 3주 후까지만 예약할 수 있습니다.",
+    move: {
+      title: {
+        other: "공개 시간 변경",
+      },
+      text: {
+        other: "리스팅 {count}개가 새 시간에 eBay에 공개됩니다. 그때까지 구매자에게 표시되지 않습니다.",
+      },
+      confirm: "시작 시간 변경",
     },
   },
   deleteCards: {
@@ -121,16 +140,18 @@ const messages: Messages<typeof en> = {
   },
   ebay: {
     job: {
-      drafts: "초안 만드는 중",
+      drafts: "리스팅 준비 중",
       publish: "게시 중",
       refresh: "리스팅 확인 중",
       remove: "제거 중",
       working: "작업 중",
+      update: "리스팅 업데이트 중",
     },
     running: "eBay: {job}…",
     runningProgress: "eBay: {job} {done}/{total}…",
     status: "eBay: {status}",
-    drafts: { other: "초안 {count}개" },
+    drafts: { other: "{count}개 미게시" },
+    scheduled: { other: "{count}개 예약됨" },
     listed: "{count}개 등록됨",
     sold: "{count}개 판매됨",
     nothingListed: "등록된 항목 없음",
@@ -231,14 +252,30 @@ const messages: Messages<typeof en> = {
   agentPrompt: {
     identify: "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 식별해 줘",
     price: "MCP로 Cardloader 세션 {name}(ID {id})의 카드 가격을 기다리는 카드가 없을 때까지 매겨 줘",
+    grade: "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 그레이딩해 줘",
     crop: "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 잘라 줘",
     identifyPrice: "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 식별하고 가격을 매겨 줘",
+    identifyGrade: "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 식별하고 그레이딩해 줘",
     identifyCrop: "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 식별하고 잘라 줘",
+    priceGrade:
+      "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 가격을 매기고 그레이딩해 줘",
     priceCrop: "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 가격을 매기고 잘라 줘",
+    gradeCrop: "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 그레이딩하고 잘라 줘",
+    identifyPriceGrade:
+      "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 식별하고 가격을 매기고 그레이딩해 줘",
     identifyPriceCrop:
       "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 식별하고 가격을 매기고 잘라 줘",
+    identifyGradeCrop:
+      "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 식별하고 그레이딩하고 잘라 줘",
+    priceGradeCrop:
+      "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 가격을 매기고 그레이딩하고 잘라 줘",
+    identifyPriceGradeCrop:
+      "MCP로 Cardloader 세션 {name}(ID {id})의 카드를 기다리는 카드가 없을 때까지 식별하고 가격을 매기고 그레이딩하고 잘라 줘",
     withTitles: "{prompt}. 각 카드의 리스팅 제목도 써 줘",
     copy: "프롬프트 복사",
+  },
+  agentGrading: {
+    other: "<b>카드 {count}장</b>이 AI 에이전트의 그레이딩을 기다립니다. Claude 등에서 ‘{prompt}’라고 요청하세요.",
   },
   agentCropping: {
     other: "<b>카드 {count}장</b>이 AI 에이전트가 모서리를 찾기를 기다립니다. Claude 등에서 ‘{prompt}’라고 요청하세요.",

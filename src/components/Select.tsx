@@ -3,7 +3,16 @@
 
 import clsx from "clsx";
 import { Check, ChevronDown, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useT } from "../i18n";
 
 export interface SelectOption<T extends string> {
@@ -21,38 +30,16 @@ export interface SelectOption<T extends string> {
 
 const LIST_MAX_HEIGHT = 288;
 
-export default function Select<T extends string>({
-  value,
-  options,
-  onChange,
-  disabled,
-  placeholder,
-  className,
-  "aria-label": ariaLabel,
-}: {
-  value: T;
-  options: SelectOption<T>[];
-  onChange: (value: T) => void;
-  disabled?: boolean;
-  placeholder?: string;
-  className?: string;
-  "aria-label"?: string;
-}) {
-  const t = useT();
+/** A list hung from its field, under it or over it, until a click outside both, scrolling, resizing or Escape closes
+ * it. Also `LlmModelInput`'s. */
+export function useList(field: RefObject<HTMLElement | null>, list: RefObject<HTMLElement | null>) {
   const [at, setAt] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
-  const [active, setActive] = useState(0);
-  const button = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const typed = useRef({ text: "", at: 0 });
-  const id = useId();
-  const selected = options.find((o) => o.value === value);
-  const open = !!at;
 
   useEffect(() => {
     if (!at) return;
     const close = (e: Event) => {
       const target = e.target as Node;
-      if (!list.current?.contains(target) && !button.current?.contains(target)) setAt(null);
+      if (!list.current?.contains(target) && !field.current?.contains(target)) setAt(null);
     };
     const onResize = () => setAt(null);
     // Escape closes the list, wherever the focus is (WebKit doesn't focus a clicked button), before the window's
@@ -72,26 +59,69 @@ export default function Select<T extends string>({
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onEscape, true);
     };
-  }, [at]);
+  }, [at, field, list]);
+
+  /** Opens it where its rows have room. */
+  const show = (rows: number) => {
+    const r = field.current!.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom;
+    const up = below < Math.min(LIST_MAX_HEIGHT, rows * 36 + 8) + 8 && r.top > below;
+    setAt({
+      left: r.left,
+      width: r.width,
+      ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
+    });
+  };
+  const style: CSSProperties | undefined = at
+    ? {
+        left: at.left,
+        minWidth: at.width,
+        maxWidth: Math.max(at.width, window.innerWidth - at.left - 8),
+        maxHeight: LIST_MAX_HEIGHT,
+        top: at.top,
+        bottom: at.bottom,
+      }
+    : undefined;
+  return { open: !!at, style, show, hide: () => setAt(null) };
+}
+
+export default function Select<T extends string>({
+  value,
+  options,
+  onChange,
+  disabled,
+  placeholder,
+  className,
+  "aria-label": ariaLabel,
+}: {
+  value: T;
+  options: SelectOption<T>[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  className?: string;
+  "aria-label"?: string;
+}) {
+  const t = useT();
+  const [active, setActive] = useState(0);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const { open, style, show: showList, hide } = useList(button, list);
+  const typed = useRef({ text: "", at: 0 });
+  const id = useId();
+  const selected = options.find((o) => o.value === value);
 
   useEffect(() => {
     if (open) list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [open, active]);
 
   const show = () => {
-    const r = button.current!.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom;
-    const up = below < Math.min(LIST_MAX_HEIGHT, options.length * 36 + 8) + 8 && r.top > below;
-    setAt({
-      left: r.left,
-      width: r.width,
-      ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
-    });
+    showList(options.length);
     setActive(Math.max(0, options.indexOf(selected!)));
   };
   const pick = (o: SelectOption<T> | undefined) => {
     if (!o || o.disabled) return;
-    setAt(null);
+    hide();
     if (o.value !== value) onChange(o.value);
     button.current?.focus();
   };
@@ -111,7 +141,7 @@ export default function Select<T extends string>({
     }
     if (e.key === "Escape" || e.key === "Tab") {
       if (e.key === "Escape") e.preventDefault();
-      setAt(null);
+      hide();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       move(active, e.key === "ArrowDown" ? 1 : -1);
@@ -137,7 +167,7 @@ export default function Select<T extends string>({
         type="button"
         className={clsx("input flex items-center gap-2 text-left", disabled && "cursor-not-allowed", className)}
         disabled={disabled}
-        onClick={() => (open ? setAt(null) : show())}
+        onClick={() => (open ? hide() : show())}
         onKeyDown={onKey}
         role="combobox"
         aria-haspopup="listbox"
@@ -148,25 +178,12 @@ export default function Select<T extends string>({
         {selected ? (
           <Line option={selected} />
         ) : (
-          <span className="flex-1 text-slate-400">{placeholder ?? t("common.select")}</span>
+          <span className="flex-1 text-faint">{placeholder ?? t("common.select")}</span>
         )}
-        <ChevronDown className={clsx("h-4 w-4 shrink-0 text-slate-400 transition-transform", open && "rotate-180")} />
+        <ChevronDown className={clsx("h-4 w-4 shrink-0 text-icon transition-transform", open && "rotate-180")} />
       </button>
-      {at && (
-        <div
-          ref={list}
-          id={id}
-          role="listbox"
-          className="card fixed z-50 overflow-y-auto py-1 shadow-lg"
-          style={{
-            left: at.left,
-            minWidth: at.width,
-            maxWidth: Math.max(at.width, window.innerWidth - at.left - 8),
-            maxHeight: LIST_MAX_HEIGHT,
-            top: at.top,
-            bottom: at.bottom,
-          }}
-        >
+      {open && (
+        <div ref={list} id={id} role="listbox" className="card fixed z-50 overflow-y-auto py-1 shadow-lg" style={style}>
           {options.map((o, i) => (
             <div
               key={o.value}
@@ -181,7 +198,9 @@ export default function Select<T extends string>({
               onMouseEnter={() => !o.disabled && setActive(i)}
               onClick={() => pick(o)}
             >
-              <Check className={clsx("h-4 w-4 shrink-0 text-accent", o.value !== value && "invisible")} />
+              <Check
+                className={clsx("h-4 w-4 shrink-0 text-accent dark:text-blue-400", o.value !== value && "invisible")}
+              />
               <Line option={o} />
             </div>
           ))}
@@ -195,10 +214,10 @@ function Line<T extends string>({ option: o }: { option: SelectOption<T> }) {
   const Icon = o.icon;
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
-      {Icon && <Icon className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />}
+      {Icon && <Icon className="h-4 w-4 shrink-0 text-faint" />}
       {/* The label keeps its room; a hint that doesn't fit is cut first (long languages). */}
       <span className="max-w-full shrink-0 truncate">{o.label}</span>
-      {o.hint && <span className="min-w-0 truncate text-xs text-slate-400">{o.hint}</span>}
+      {o.hint && <span className="min-w-0 truncate text-xs text-faint">{o.hint}</span>}
       {o.badge && (
         <>
           <span className="flex-1" />
@@ -218,7 +237,7 @@ export function Badge({ tone = "slate", children }: { tone?: "slate" | "green" |
   return (
     <span
       className={clsx(
-        "rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+        "rounded px-1.5 py-0.5 text-2xs font-medium tabular-nums",
         tone === "green" && "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
         tone === "sky" && "bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
         tone === "slate" && "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",

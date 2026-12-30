@@ -14,7 +14,7 @@ export default {
   upload: "Upload",
   uploadTitle: "Upload this session to Ximilar Cards Cloud",
   publishOnEbay: "Publish on eBay",
-  publishOnEbayTitle: "Publish the drafts: they go live on eBay",
+  publishOnEbayTitle: "Publish the prepared listings: they go live on eBay, now or at a time you choose",
   sellMenu: "List or export the cards",
   sellExport: "Sell / Export",
   sessionActions: "Session actions",
@@ -31,6 +31,9 @@ export default {
     apiCalls: { one: "{count} API call", other: "{count} API calls" },
     apiCallsTitle: "Paid Ximilar API calls these cards took",
     waitingForAgent: "{count} waiting for the AI agent",
+    tokens: { one: "{count} token", other: "{count} tokens" },
+    tokensTitle:
+      "Tokens the LLM service processed for these cards: {input} read (questions and pictures), {output} written",
   },
   cloud: {
     notSynced: "Cards Cloud: not synced",
@@ -89,9 +92,28 @@ export default {
     title: "Publish on eBay?",
     confirm: { one: "Publish {count} listing", other: "Publish {count} listings" },
     text: {
-      one: "The draft goes live on eBay at the prices they were drafted with. eBay’s fees apply once listed or sold.",
+      one: "The listing goes live on eBay at the price it was prepared with. eBay’s fees apply once listed or sold.",
       other:
-        "{count} drafts go live on eBay at the prices they were drafted with. eBay’s fees apply once listed or sold.",
+        "{count} listings go live on eBay at the prices they were prepared with. eBay’s fees apply once listed or sold.",
+    },
+    later: "Go live later",
+    date: "Date",
+    time: "Time",
+    laterHint:
+      "eBay keeps the listing from buyers until then and starts it by itself. The start can be up to 3 weeks ahead. To change the listing before that, prepare it again here: eBay doesn’t let a listing made through an app be edited on its site.",
+    schedule: { one: "Schedule {count} listing", other: "Schedule {count} listings" },
+    tooSoon: "Choose a time at least 5 minutes from now.",
+    tooLate: "eBay schedules a listing at most 3 weeks ahead.",
+    move: {
+      title: {
+        one: "Change when it goes live",
+        other: "Change when they go live",
+      },
+      text: {
+        one: "The listing goes live on eBay at the new time. Buyers don’t see it until then.",
+        other: "{count} listings go live on eBay at the new time. Buyers don’t see them until then.",
+      },
+      confirm: "Change start",
     },
   },
   deleteCards: {
@@ -123,16 +145,18 @@ export default {
   },
   ebay: {
     job: {
-      drafts: "creating drafts",
+      drafts: "preparing listings",
       publish: "publishing",
       refresh: "checking listings",
       remove: "removing",
       working: "working",
+      update: "updating listings",
     },
     running: "eBay: {job}…",
     runningProgress: "eBay: {job} {done}/{total}…",
     status: "eBay: {status}",
-    drafts: { one: "{count} draft", other: "{count} drafts" },
+    drafts: { one: "{count} unpublished", other: "{count} unpublished" },
+    scheduled: { one: "{count} scheduled", other: "{count} scheduled" },
     listed: "{count} listed",
     sold: "{count} sold",
     nothingListed: "nothing listed",
@@ -240,17 +264,37 @@ export default {
       "Identify the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
     price:
       "Price the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
+    grade:
+      "Grade the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
     crop: "Crop the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
     identifyPrice:
       "Identify and price the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
+    identifyGrade:
+      "Identify and grade the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
     identifyCrop:
       "Identify and crop the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
+    priceGrade:
+      "Price and grade the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
     priceCrop:
       "Price and crop the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
+    gradeCrop:
+      "Grade and crop the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
+    identifyPriceGrade:
+      "Identify, price and grade the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
     identifyPriceCrop:
       "Identify, price and crop the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
+    identifyGradeCrop:
+      "Identify, grade and crop the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
+    priceGradeCrop:
+      "Price, grade and crop the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
+    identifyPriceGradeCrop:
+      "Identify, price, grade and crop the cards of the Cardloader session {name} (id {id}) via MCP, and keep going until no card waits for you.",
     withTitles: "{prompt} Write each card's listing title too.",
     copy: "Copy the prompt",
+  },
+  agentGrading: {
+    one: "<b>{count} card</b> waits for your AI agent to grade it. Ask it, e.g. in Claude: “{prompt}”",
+    other: "<b>{count} cards</b> wait for your AI agent to grade them. Ask it, e.g. in Claude: “{prompt}”",
   },
   agentCropping: {
     one: "<b>{count} card</b> waits for your AI agent to find its corners. Ask it, e.g. in Claude: “{prompt}”",

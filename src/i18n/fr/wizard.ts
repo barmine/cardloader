@@ -24,7 +24,7 @@ const messages: Messages<typeof en> = {
     text: "Choisissez-en un et chaque nouvelle session y sera réglée, pour que Ximilar ne cherche que dans ce jeu. Choisissez-en plusieurs, ou aucun, pour choisir à chaque session.",
   },
   goals: {
-    title: "Que voulez-vous savoir ?",
+    title: "Que doivent inclure les résultats ?",
     text: "Cochez tout ce dont vous avez besoin.",
     identification: "Identification",
     identificationHint: "Nom, set et numéro de chaque carte",
@@ -38,12 +38,12 @@ const messages: Messages<typeof en> = {
     cropsHint: "Chaque carte détourée et redressée, enregistrée dans un dossier",
   },
   sources: {
-    title: "Comment allez-vous importer les cartes ?",
-    text: "Cochez tout ce que vous utilisez. Le premier s’ouvre avec Nouvelle session.",
+    title: "D’où viennent vos cartes ?",
+    text: "Cochez tout ce que vous utilisez. Nouvelle session présélectionne la première de vos options, dans l’ordre de cette liste.",
     scanner: "Scanner",
     scannerHint: "Un scanner de documents avec chargeur, p. ex. RICOH fi-8170",
     folder: "Dossier d’images",
-    folderHint: "Photos ou numérisations déjà sur cet ordinateur",
+    folderHint: "Photos ou scans de votre ordinateur",
     watchFolder: "Dossier surveillé",
     watchFolderHint: "Les cartes sont analysées dès que de nouvelles images arrivent dans un dossier",
     csv: "Fichier CSV",
@@ -60,7 +60,7 @@ const messages: Messages<typeof en> = {
     tokenSaved: "Déjà enregistré, laissez vide pour le conserver",
     tokenPaste: "Collez votre jeton",
     tokenHelp:
-      "Vous le trouverez dans l’<link>Ximilar App</link>, sous votre profil. Vous pourrez l’ajouter plus tard dans Réglages.",
+      "Vous le trouverez dans l’<link>Ximilar App</link>, sous votre profil. Vous pourrez l’ajouter plus tard dans Réglages. Pas encore de compte ? <signup>Inscrivez-vous</signup> – Collectibles Recognition nécessite le plan Business ou un essai.",
     pricesNeedApi:
       "Les prix de Ximilar ne viennent qu’avec son identification : avec le modèle local, prenez les prix des annonces eBay (vos clés eBay dans les Réglages).",
     roughGrades:

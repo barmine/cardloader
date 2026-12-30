@@ -3,29 +3,41 @@
 // sessions are real ones the app made (`db::tests::snapshot_for_the_browser_ui`), for screenshots of real results.
 
 import { emit } from "@tauri-apps/api/event";
+import { demoChat, demoChatCount } from "./demoChat";
 import { mockConvertFileSrc, mockIPC } from "@tauri-apps/api/mocks";
 import type {
   BulkEdit,
+  CardGroup,
+  CardQuery,
   EbayListing,
   EbayPreview,
+  CardCondition,
+  ListingEdit,
+  ListingPlan,
   EbayProgress,
+  Inventory,
   ItemDetail,
   ItemEdit,
   ItemSummary,
-  MarketListing,
-  PriceRange,
   Json,
+  LlmModel,
+  LlmService,
+  MarketListing,
   ModelStatus,
+  PriceRange,
+  SaleInput,
+  SavedView,
   Session,
   SettingsView,
   TitleField,
   TitlePreview,
   TitleTemplate,
 } from "./api";
-import { MAX_TITLE, USUAL_TITLE } from "./api";
+import { MAX_TITLE, NO_GROUP, USUAL_TITLE, type GroupKind, type Money } from "./api";
 import { matchOf, needsReview, representativePrice, rotationOf, tier } from "./cardview";
+import { EBAY_COUNTRIES, EBAY_LANGUAGES } from "./ebayLists";
 import { EBAY_SITES } from "./ebaySites";
-import { addMoney } from "./format";
+import { addMoney, LLM_NAMES } from "./format";
 import { patternOf, piecesOf, wordsOf } from "./titlePattern";
 
 const CARDS = [
@@ -110,6 +122,7 @@ const settings: SettingsView = {
   // The demo starts with the setup, as a first launch does.
   setupDone: false,
   language: "en",
+  theme: "",
   priceStats: true,
   concurrency: 3,
   syncByDefault: true,
@@ -117,6 +130,12 @@ const settings: SettingsView = {
   localModel: "lfm2.5-vl-3b",
   localDevice: "",
   remoteServer: { url: "", model: "" },
+  llm: {
+    service: "claude",
+    openaiModel: "gpt-6.2-sol",
+    claudeModel: "claude-opus-5-5",
+    openrouterModel: "google/gemini-3.8-flash",
+  },
   ebay: {
     sandbox: true,
     appId: "Demo-Cardload-SBX-0a1b2c3d4-5e6f7a8b",
@@ -133,6 +152,9 @@ const settings: SettingsView = {
   csvColumns: [],
   csvHeaders: {},
   csvFolder: null,
+  cardViews: [],
+  cardColumns: null,
+  listingColumns: null,
   mcp: {
     enabled: true,
     port: 47821,
@@ -143,12 +165,37 @@ const settings: SettingsView = {
     allowWeb: false,
     instructions: "",
   },
+  chat: { mode: "ask", service: "", model: "" },
   tokenSet: true,
   tokenStorage: "keychain",
   ebayCertSet: true,
   ebayConnected: true,
   imgbbKeySet: true,
+  llmKeys: ["claude", "openrouter"],
   ebaySearch: true,
+};
+
+/** A few of each service's models, as `llm_models` lists them. */
+const llmModels: Record<LlmService, LlmModel[]> = {
+  openai: ["gpt-6.2-sol", "gpt-5.5", "o4-mini"].map((id) => ({ id, name: id })),
+  claude: [
+    { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+    { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+    { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+  ],
+  openrouter: [
+    { id: "google/gemini-3.8-flash", name: "Google: Gemini 3.8 Flash" },
+    { id: "openai/gpt-6.2-sol", name: "OpenAI: GPT-6.2 Sol" },
+    { id: "anthropic/claude-opus-5.5", name: "Anthropic: Claude Opus 5.5" },
+    { id: "anthropic/claude-haiku-5.5", name: "Anthropic: Claude Haiku 5.5" },
+  ],
+};
+
+/** What the demo's assistant (the Chat page) answers from. */
+const chatData = {
+  settings,
+  sessions: () => sessions.map((s) => session(s.id)),
+  cards: () => [...items.values()].flat().map(summary),
 };
 
 let mcpToken = "cl_demo0a1b2c3d4e5f60718293a4b5c6d7e8f9";
@@ -189,8 +236,56 @@ const ebaySetup = {
   locations: [{ id: "home", name: "Cardloader (Portland 97201 US)" }],
 };
 
+/** The seller's setup with the policies of a site (`marketplace`, else the saved one): each site has its own. */
+function setupOn(marketplace: unknown) {
+  const site = EBAY_SITES.find((s) => s.id === (marketplace || settings.ebay.marketplace)) ?? EBAY_SITES[0];
+  const setup = structuredClone(ebaySetup);
+  if (site.id === "EBAY_US") return setup;
+  const suffix = site.id.slice(5).toLowerCase();
+  const own = (p: { id: string; name: string }) => ({ id: `${p.id}-${suffix}`, name: `${p.name} (${site.site})` });
+  return {
+    ...setup,
+    fulfillmentPolicies: setup.fulfillmentPolicies.map(own),
+    paymentPolicies: setup.paymentPolicies.map(own),
+    returnPolicies: setup.returnPolicies.map(own),
+  };
+}
+
 const sessions: Session[] = [];
 const items = new Map<string, ItemDetail[]>();
+
+/** The collections and the boxes: rows with ids that cards, sessions and saved views refer to, as in Rust. */
+type Group = { id: number; name: string; color?: string };
+const groups: Record<GroupKind, Group[]> = {
+  collection: [
+    { id: 1, name: "For sale", color: "green" },
+    { id: 2, name: "Personal", color: "violet" },
+  ],
+  location: [
+    { id: 1, name: "Box 1", color: "amber" },
+    { id: 2, name: "Box 2, Row A" },
+    { id: 3, name: "Box 10" },
+  ],
+};
+const groupName = (kind: GroupKind, id?: number | null) => groups[kind].find((g) => g.id === id)?.name ?? "";
+/** The row of that name, whatever its case; a new one for a new name. */
+function groupNamed(kind: GroupKind, name: string): Group | null {
+  const typed = name.trim();
+  if (!typed) return null;
+  let group = groups[kind].find((g) => g.name.toLowerCase() === typed.toLowerCase());
+  if (!group) {
+    group = { id: Math.max(0, ...groups[kind].map((g) => g.id)) + 1, name: typed };
+    groups[kind].push(group);
+  }
+  return group;
+}
+/** Where a card, a session's options and a saved view keep the id of a kind of group. */
+const idField = (kind: GroupKind) => (kind === "collection" ? "collectionId" : "locationId");
+/** The card refers to the group, and is shown by its name (kept on the card, as Rust reads it with it). */
+function setGroup(kind: GroupKind, item: ItemDetail, id: number | null) {
+  item[idField(kind)] = id;
+  item[kind] = groupName(kind, id);
+}
 
 function counts(id: string) {
   const list = items.get(id) ?? [];
@@ -206,23 +301,60 @@ function counts(id: string) {
     totalPrice: list.reduce((a, i) => a + (i.priceCurrency === "USD" ? (i.price ?? 0) : 0), 0),
     values: addMoney(list.map((i) => (i.price ? [{ currency: i.priceCurrency, total: i.price }] : []))),
     ebayDrafts: list.filter((i) => i.ebay?.status === "draft").length,
+    ebayScheduled: list.filter((i) => i.ebay?.status === "scheduled").length,
     ebayListed: list.filter((i) => i.ebay?.status === "listed").length,
     ebaySold: list.filter((i) => i.ebay?.status === "sold").length,
     toReview: list.filter(needsReview).length,
     calls: list.reduce((a, i) => a + i.calls, 0),
+    inputTokens: list.reduce((a, i) => a + (i.inputTokens ?? 0), 0),
+    outputTokens: list.reduce((a, i) => a + (i.outputTokens ?? 0), 0),
     pricing: 0,
     cropping: 0,
+    gradeStage: list.filter((i) => i.status === "grading" && i.stage === "grade").length,
   };
 }
 
+/** A card's grading as the ratings of an AI agent or an LLM service make it (`local::grade::judge`): its sides, and
+ * the note with them. */
+const agentGrading = (final: number, note: string, engine = "agent") => ({
+  endpoint: "grade",
+  engine,
+  scale: "tcgplayer",
+  note,
+  response: {
+    records: [
+      {
+        _id: "card",
+        grades: {
+          corners: final,
+          edges: final + 0.5,
+          surface: final + 0.5,
+          centering: final,
+          final,
+          condition: final >= 8 ? "Near Mint" : "Lightly Played",
+        },
+      },
+    ],
+  },
+});
+
 /** A copy, as the real IPC delivers: React must see a new object. */
+/** A number no session has, even after one was deleted. */
+function newSessionId(): string {
+  return `demo-${Math.max(0, ...sessions.map((x) => Number(x.id.replace("demo-", "")) || 0)) + 1}`;
+}
+
 function session(id: string): Session {
-  const s = sessions.find((x) => x.id === id)!;
+  const s = sessions.find((x) => x.id === id);
+  // As `Db::session`: the preview keeps nothing over a reload, so a session made before one isn't there any more.
+  if (!s) throw `session ${id} not found`;
   s.counts = counts(id);
   return structuredClone(s);
 }
 
 function makeItem(sessionId: string, seq: number): ItemDetail {
+  const locationId = seq <= 6 ? 1 : seq <= 12 ? 2 : seq <= 16 ? 3 : null;
+  const collectionId = seq <= 10 ? 1 : seq <= 13 ? 2 : null;
   const [name, setName, setCode, cardNumber, year, subcategory, distance, price, grade, condition, color] =
     CARDS[(seq - 1) % CARDS.length];
   const img = cardSvg(name, color);
@@ -275,7 +407,17 @@ function makeItem(sessionId: string, seq: number): ItemDetail {
     agentReviewed: seq % 5 === 2,
     reviewNote: seq % 5 === 2 ? `Name and #${cardNumber} match the picture` : "",
     notes: "",
-    location: seq <= 6 ? "Box 1" : "",
+    location: groupName("location", locationId),
+    collection: groupName("collection", collectionId),
+    locationId,
+    collectionId,
+    // One sold at a show and handed over, two sold online and still in their boxes.
+    sold:
+      seq === 3
+        ? { at: now(), price: price ?? null, currency: "USD", via: "Card show", picked: true }
+        : seq === 5 || seq === 11
+          ? { at: now(), price: price ?? null, currency: "USD", via: "Whatnot", picked: false }
+          : null,
     updatedAt: now(),
     eventId: `demo${seq}`,
     remoteId: null,
@@ -445,6 +587,8 @@ function makeCrop(sessionId: string, seq: number): ItemDetail {
     reviewNote: "",
     notes: "",
     location: "",
+    collection: "",
+    sold: null,
     recognition: null,
     grading: null,
     gradingImages: [],
@@ -508,7 +652,6 @@ function withMarket(
     image: null,
     condition: "Ungraded",
     buying: ["FIXED_PRICE"],
-    seller: `seller${i}`,
     country: "US",
     counted: !note || i < 7,
   }));
@@ -573,9 +716,101 @@ function turnItem(item: ItemDetail): ItemDetail {
   return item;
 }
 
+/** Which cards a `CardQuery::stock` asks for (`db::stock`). */
+function inStock(stock: string, i: ItemSummary): boolean {
+  const listed = i.ebay?.status === "listed" || i.ebay?.status === "scheduled";
+  if (stock === "in_stock") return !i.sold;
+  if (stock === "listed") return !i.sold && listed;
+  if (stock === "unlisted") return !i.sold && !listed;
+  if (stock === "sold") return !!i.sold;
+  if (stock === "to_pick") return !!i.sold && !i.sold.picked;
+  return true;
+}
+
+/** Names as shelves are walked: "Box 2" before "Box 10" (`db::natural_order`). */
+const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** What `get_inventory` does in Rust. */
+function inventory(): Inventory {
+  const cards = [...items.values()].flat().filter((i) => (i.status === "done" || i.status === "grading") && i.name);
+  const listed = (kind: GroupKind): CardGroup[] =>
+    groups[kind]
+      .map((g) => {
+        const mine = cards.filter((i) => !i.sold && i[idField(kind)] === g.id);
+        const values: Money[] = [];
+        for (const i of mine.filter((i) => i.price)) {
+          const currency = i.priceCurrency || "USD";
+          const sum = values.find((m) => m.currency === currency);
+          if (sum) sum.total += i.price!;
+          else values.push({ currency, total: i.price! });
+        }
+        return { ...g, cards: mine.length, values };
+      })
+      .sort((a, b) => byName.compare(a.name, b.name));
+  return {
+    collections: listed("collection"),
+    locations: listed("location"),
+    toPick: cards.filter((i) => i.sold && !i.sold.picked).length,
+  };
+}
+
+/** A collection or box is gone: its cards, sessions and saved views refer to `to` (another one, or none). */
+function moveGroup(kind: GroupKind, id: number, to: number | null): number {
+  const field = idField(kind);
+  groups[kind] = groups[kind].filter((g) => g.id !== id);
+  for (const s of sessions) {
+    if (s.options[field] === id) s.options[field] = to;
+  }
+  for (const v of settings.cardViews) {
+    if (v[field] === id) v[field] = to;
+  }
+  return changeCards(
+    [...items.values()].flat().map((i) => i.id),
+    (i) => {
+      if (i[field] !== id) return false;
+      setGroup(kind, i, to);
+    },
+  );
+}
+
+function changeCards(ids: number[], change: (i: ItemDetail) => boolean | void): number {
+  let n = 0;
+  for (const i of [...items.values()].flat().filter((i) => ids.includes(i.id))) {
+    if (change(i) === false) continue;
+    n += 1;
+    void emit("item-updated", summary(i));
+  }
+  return n;
+}
+
 /** What `search_cards` does in Rust. */
-function searchCards(query: string, filter: string, limit: number) {
-  const q = query.trim().toLowerCase();
+/** `db::on_ebay`: where a card is on eBay. */
+function onEbay(where: string, c: ItemSummary): boolean {
+  const status = c.ebay?.status ?? null;
+  const listed = status === "draft" || status === "scheduled" || status === "listed";
+  switch (where) {
+    case "on_ebay":
+      return listed;
+    case "prepared":
+      return status === "draft";
+    case "scheduled":
+      return status === "scheduled";
+    case "live":
+      return status === "listed";
+    case "ended":
+      return status === "ended";
+    case "off_ebay":
+      return !listed;
+    case "refused":
+      return !!c.ebay?.error;
+    default:
+      return true;
+  }
+}
+
+function searchCards(query: CardQuery, limit: number, offset: number) {
+  const filter = query.filter;
+  const q = query.text.trim().toLowerCase();
   const all = [...items.values()].flat().filter((i) => (i.status === "done" || i.status === "grading") && i.name);
   const key = (i: ItemDetail) => `${i.name}|${i.setName}|${i.cardNumber}`.toLowerCase();
   const copies = new Map<string, number>();
@@ -597,13 +832,19 @@ function searchCards(query: string, filter: string, limit: number) {
               ? c.reviewed && c.agentReviewed
               : true,
     )
+    .filter((c) => inStock(query.stock, c))
+    .filter((c) => onEbay(query.ebay, c))
+    .filter((c) => query.collectionId == null || (c.collectionId ?? NO_GROUP) === query.collectionId)
+    .filter((c) => query.locationId == null || (c.locationId ?? NO_GROUP) === query.locationId)
     .filter(
       (c) =>
         !q ||
-        [c.name, c.fullName, c.setName, c.cardNumber, c.location, c.notes].some((v) => v.toLowerCase().includes(q)),
+        [c.name, c.fullName, c.setName, c.cardNumber, c.location, c.notes, c.collection].some((v) =>
+          v.toLowerCase().includes(q),
+        ),
     );
   return {
-    cards: found.slice(0, limit),
+    cards: found.slice(offset, offset + limit),
     total: found.length,
     value: found.reduce((n, c) => n + (c.priceCurrency === "USD" ? (c.price ?? 0) : 0), 0),
     values: addMoney(found.map((c) => (c.price ? [{ currency: c.priceCurrency, total: c.price }] : []))),
@@ -614,12 +855,13 @@ function searchCards(query: string, filter: string, limit: number) {
 function updateItem(id: number, edit: ItemEdit): ItemDetail {
   const item = [...items.values()].flat().find((i) => i.id === id)!;
   const { notes, location, title, brand, team, serial, features, ...card } = edit;
+  // A location typed is the box of that name, or a new one.
+  setGroup("location", item, groupNamed("location", location)?.id ?? null);
   const changed = (Object.keys(card) as (keyof typeof card)[]).some((k) => (item[k] ?? "") !== (card[k] ?? ""));
   // Only a change to the card or its price is a review: notes, the location, the card's details and its listing
   // title alone leave it as it was.
   Object.assign(item, changed ? { ...card, edited: true, reviewed: true, agentReviewed: false, reviewNote: "" } : {}, {
     notes: notes.trim(),
-    location: location.trim(),
     title: title.trim(),
     brand: brand.trim(),
     team: team.trim(),
@@ -728,6 +970,7 @@ function seed() {
         prices: "ebay" as const,
         priceStats: false,
         conditionMode: "tcgplayer",
+        subcategory: "Magic The Gathering",
       },
       status: "stopped",
       createdAt: "2026-10-12T09:05:00Z",
@@ -744,7 +987,9 @@ function seed() {
       options: {
         ...options,
         engine: "agent" as const,
-        grading: "off" as const,
+        grading: "grade" as const,
+        gradeEngine: "agent" as const,
+        conditionMode: "tcgplayer",
         syncRemote: false,
         prices: "agent" as const,
         priceStats: false,
@@ -752,6 +997,30 @@ function seed() {
       status: "running",
       createdAt: "2026-10-16T18:00:00Z",
       startedAt: "2026-10-16T18:00:00Z",
+      remoteSessionId: null,
+    },
+    {
+      ...base,
+      id: "demo-6",
+      name: "Shop box — read by an LLM",
+      sourceKind: "folder",
+      sourceRef: "/Users/demo/Cards/shop-box",
+      idMode: "auto",
+      options: {
+        ...options,
+        engine: "llm" as const,
+        gradeEngine: "llm" as const,
+        llmService: "claude" as const,
+        llmModel: "",
+        bothSides: true,
+        conditionMode: "tcgplayer",
+        syncRemote: false,
+        prices: "ebay" as const,
+        priceStats: false,
+      },
+      status: "completed",
+      createdAt: "2026-10-15T10:15:00Z",
+      startedAt: "2026-10-15T10:15:00Z",
       remoteSessionId: null,
     },
     {
@@ -789,19 +1058,39 @@ function seed() {
   const listing = (status: EbayListing["status"], price: number | null, error: string | null = null) => ({
     status,
     price,
+    marketplace: "EBAY_US",
+    currency: "USD",
     listingId: status === "listed" || status === "sold" ? `1105530${binder.length}${Math.round(price ?? 0)}` : null,
+    startsAt: null,
     error,
   });
   binder[0].ebay = listing("listed", 27.5);
   binder[1].ebay = listing("draft", 18500);
   binder[3].ebay = listing("sold", 12);
+  // As the app does when eBay says a listing sold: the card is sold there and waits to be pulled.
+  binder[3].sold = { at: now(), price: 12, currency: "USD", via: "eBay", picked: false };
   binder[4].ebay = listing(null, null, "Invalid category. (25005)");
+  // eBay has each under the label it was prepared with.
+  for (const i of binder) if (i.ebay?.status) i.ebaySku = skuOf(i);
   items.set("demo-2", []);
-  // Four cards the agent identified and priced from eBay's listings, two waiting for it.
+  // Four cards the agent identified and priced from eBay's listings, the last of them waiting for its grade, and two
+  // waiting to be identified.
   items.set(
     "demo-5",
     Array.from({ length: 6 }, (_, i) => {
       const card = makeItem("demo-5", i + 1);
+      const final = [8.5, 9, 7][i] ?? null;
+      const grading =
+        final == null
+          ? { status: "grading" as const, stage: "grade" as const, grade: null, condition: null, grading: null }
+          : {
+              grade: final,
+              condition: final >= 8 ? "Near Mint" : "Lightly Played",
+              grading: agentGrading(
+                final,
+                "A little whitening on the back's top left corner; the surface looks clean.",
+              ),
+            };
       if (i < 4)
         return {
           ...card,
@@ -809,13 +1098,11 @@ function seed() {
           distance: null,
           price: [24, 8.5, 310, 12][i],
           priceNote: "Median of the 5 listings that are this card; left out a lot of 20.",
-          grade: null,
-          condition: null,
           slab: null,
           reviewed: false,
           agentReviewed: false,
           recognition: { endpoint: "agent", certainty: "high", note: "name and number are clear on the back" },
-          grading: null,
+          ...grading,
           ...withMarket(card, "Left out a lot of 20 cards and a graded copy."),
         };
       return {
@@ -834,6 +1121,41 @@ function seed() {
         slab: null,
         recognition: null,
         grading: null,
+      };
+    }),
+  );
+  // Read and graded by an LLM service: no match score, its tokens counted.
+  items.set(
+    "demo-6",
+    Array.from({ length: 8 }, (_, i) => {
+      const card = makeItem("demo-6", i + 1);
+      const final = [9, 8.5, 7, 9.5, 8, 9, 6.5, 8.5][i];
+      const usage = { input: 5210 + i * 37, output: 640 + i * 21 };
+      return {
+        ...card,
+        confidence: "llm",
+        distance: null,
+        calls: 0,
+        inputTokens: usage.input * 2,
+        outputTokens: usage.output * 2,
+        slab: null,
+        reviewed: false,
+        agentReviewed: false,
+        recognition: {
+          endpoint: "llm/claude",
+          model: "claude-opus-5-5",
+          usage,
+          images: "front+back",
+          certainty: i === 4 ? "medium" : "high",
+          note: "The number and the set symbol are clear on the front.",
+        },
+        grade: final,
+        condition: final >= 8 ? "Near Mint" : "Lightly Played",
+        grading: {
+          ...agentGrading(final, "Light whitening on the back's lower edge; the surface looks clean.", "llm/claude"),
+          model: "claude-opus-5-5",
+          usage,
+        },
       };
     }),
   );
@@ -894,6 +1216,31 @@ function simulate(id: string) {
       }, 3000);
     }
   }, 700);
+}
+
+/** Analyses the queued cards again, one after another, as `Runner::analyse_queued` does: no new cards. */
+function analyseQueued(id: string) {
+  const s = sessions.find((x) => x.id === id)!;
+  const queue = (items.get(id) ?? []).filter((i) => i.status === "queued");
+  s.status = "running";
+  void emit("session-updated", session(id));
+  const step = (i: ItemDetail, status: ItemDetail["status"]) => {
+    i.status = status;
+    void emit("item-updated", summary(i));
+    void emit("session-updated", session(id));
+  };
+  queue.forEach((i, n) => {
+    setTimeout(() => step(i, "recognizing"), n * 2500);
+    setTimeout(() => step(i, "grading"), n * 2500 + 1200);
+    setTimeout(() => step(i, "done"), n * 2500 + 2400);
+  });
+  setTimeout(
+    () => {
+      s.status = "completed";
+      void emit("session-updated", session(id));
+    },
+    queue.length * 2500 + 200,
+  );
 }
 
 const remote = {
@@ -1062,6 +1409,37 @@ function downloadDemo(model: ModelStatus) {
     }
     void emit("model-updated", { ...model });
   }, 250);
+}
+
+/** Whether a file dialog was opened for a backup. */
+function zipAsked(a: Record<string, unknown>): boolean {
+  const filters = (a.options as { filters?: { extensions?: string[] }[] } | undefined)?.filters ?? [];
+  return filters.some((f) => f.extensions?.includes("zip"));
+}
+
+function backupInfo(originals: boolean) {
+  const cards = [...items.values()].flat();
+  return {
+    path: "/Users/demo/Documents/cardloader-backup.zip",
+    createdAt: new Date().toISOString(),
+    appVersion: "0.3.0",
+    sessions: items.size,
+    cards: cards.length,
+    files: cards.length * 3,
+    originals: originals ? cards.length : 0,
+    bytes: cards.length * (originals ? 2_400_000 : 310_000),
+  };
+}
+
+async function backupDemo(originals: boolean) {
+  const info = backupInfo(originals);
+  const total = info.files + info.originals + 3;
+  for (let done = 20; done < total; done += 20) {
+    void emit("backup-progress", { done, total });
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  void emit("backup-progress", { done: total, total });
+  return info;
 }
 
 /** The update downloads; a browser has nothing to install it into, so it then fails. */
@@ -1309,9 +1687,79 @@ function editItems(ids: number[], edit: BulkEdit) {
   return { changed, skipped };
 }
 
+/** The site cards are listed on (Settings › Selling). */
+function sellingSite() {
+  return EBAY_SITES.find((s) => s.id === settings.ebay.marketplace) ?? EBAY_SITES[0];
+}
+
+/** The item specifics a listing gets, in English (Rust writes them in the site's language). */
+function specificsOf(i: ItemDetail): { name: string; value: string }[] {
+  const year = /\d{4}/.exec(i.year)?.[0] ?? "";
+  const pairs: [string, string][] = {
+    tcg: [
+      ["Game", i.subcategory],
+      ["Card Name", i.name],
+      ["Set", i.setName],
+      ["Card Number", i.cardNumber],
+      ["Year Manufactured", year],
+    ] as [string, string][],
+    sport: [
+      ["Sport", i.subcategory],
+      ["Player/Athlete", i.name],
+      ["Set", i.setName],
+      ["Card Number", i.cardNumber],
+      ["Year Manufactured", year],
+      ["Season", /^\d{4}-\d{2}$/.test(i.year) ? i.year : ""],
+    ] as [string, string][],
+    comics: [
+      ["Series Title", i.name],
+      ["Issue Number", i.cardNumber],
+      ["Publisher", i.setName],
+      ["Publication Year", year],
+    ] as [string, string][],
+  }[kindOf(i)];
+  // What a card's listing says of the card itself (`listing::about_the_card`); a comic's says none of it.
+  if (kindOf(i) !== "comics") {
+    const plan = i.listingPlan ?? {};
+    const named = (list: [string, string][], code?: string) => list.find(([c]) => c === code)?.[1] ?? "";
+    const yesNo = (value: boolean | null | undefined) => (value == null ? "" : value ? "Yes" : "No");
+    const signed = plan.autographed ?? (/(^|\s)auto/i.test(i.features) ? true : null);
+    pairs.push(
+      ["Manufacturer", i.brand],
+      ["Language", named(EBAY_LANGUAGES, plan.language)],
+      ["Country of Origin", named(EBAY_COUNTRIES, plan.country)],
+      ["Autographed", yesNo(signed)],
+      ["Vintage", yesNo(plan.vintage)],
+    );
+  }
+  return pairs.filter(([, value]) => value).map(([name, value]) => ({ name, value }));
+}
+
+/** The price asked for the card's listing in `currency`: the one set for it, else its offer's, else its own. */
+function askingPrice(i: ItemDetail, currency: string): number | null {
+  const plan = i.listingPlan;
+  // Pikachu has no Ximilar price here, so the dialog asks for one; a price in another currency isn't one there.
+  const own = i.name === "Pikachu" || i.priceCurrency !== currency ? null : i.price;
+  const asked = plan?.price != null && plan.currency === currency ? plan.price : null;
+  return asked ?? (i.ebay?.currency === currency ? i.ebay.price : null) ?? own;
+}
+
+/** What eBay was sent of a listing, roughly as `listing::fingerprint` says it. */
+const ebaySent = new Map<number, string>();
+function listingPrint(i: ItemDetail): string {
+  const currency = i.ebay?.currency ?? sellingSite().currency;
+  const options = { ...i.listingPlan, price: undefined, currency: undefined };
+  return JSON.stringify([ebayTitle(i), specificsOf(i), askingPrice(i, currency), options]);
+}
+
 function ebayPreview(i: ItemDetail): EbayPreview {
-  // Pikachu has no Ximilar price here, so the dialog asks for one.
-  const price = i.ebay?.price ?? (i.name === "Pikachu" ? null : i.price);
+  // An offer stays on its site: a card with one is shown as it is there.
+  const site = (i.ebay?.status && EBAY_SITES.find((s) => s.id === i.ebay!.marketplace)) || sellingSite();
+  const { currency } = site;
+  const price = askingPrice(i, currency);
+  const onEbay = !!i.ebay?.status && ["draft", "scheduled", "listed"].includes(i.ebay.status);
+  // A listing the demo starts with: eBay has it as it reads when it is first looked at (`baseline_listings`).
+  if (onEbay && !ebaySent.has(i.id)) ebaySent.set(i.id, listingPrint(i));
   return {
     itemId: i.id,
     seq: i.seq,
@@ -1323,10 +1771,120 @@ function ebayPreview(i: ItemDetail): EbayPreview {
       kindOf(i)
     ],
     condition: slabbed(i) ? `Graded · ${i.slab!.company} ${i.slab!.grade}` : "Ungraded",
+    specifics: specificsOf(i),
     price,
+    site: site.id,
+    currency,
+    sku: skuOf(i),
     ebay: i.ebay,
+    changed: onEbay && ebaySent.has(i.id) && ebaySent.get(i.id) !== listingPrint(i),
+    ungraded: slabbed(i) ? null : (i.listingPlan?.condition ?? ""),
     problem: null,
   };
+}
+
+/** A listing's description as text, roughly as `listing::described_text` writes it: Cardloader's own, or the
+ * seller's wording with the card's parts, lines that would say nothing left out. */
+function describeListing(i: ItemDetail, wording: string): string {
+  const comic = kindOf(i) === "comics";
+  const facts: [string, string][] = comic
+    ? [
+        ["Publisher", i.setName],
+        ["Issue", i.cardNumber],
+        ["Cover date", i.year],
+      ]
+    : [
+        ["Set", i.setName],
+        ["Number", i.cardNumber],
+        ["Year", i.year],
+      ];
+  if (slabbed(i)) {
+    const cert = i.slab!.certificate ? `, certificate ${i.slab!.certificate}` : "";
+    facts.push(["Graded", `${i.slab!.company} ${i.slab!.grade}${cert}`]);
+  }
+  const details = [
+    ebayTitle(i),
+    ...facts.filter(([, fact]) => fact).map(([label, fact]) => `• ${label}: ${fact}`),
+    `The pictures show the ${comic ? "comic" : "card"} you will receive.`,
+  ].join("\n");
+  const parts: Record<string, string> = {
+    title: ebayTitle(i),
+    name: i.name,
+    set: i.setName,
+    setcode: i.setCode,
+    number: i.cardNumber,
+    year: i.year,
+    game: i.subcategory,
+    brand: i.brand,
+    series: i.series,
+    team: i.team,
+    serial: i.serial,
+    features: i.features,
+    grade: slabbed(i) ? `${i.slab!.company} ${i.slab!.grade}` : "",
+    certificate: i.slab?.certificate ?? "",
+  };
+  const paragraphs = wording
+    .replace(/\{\{/g, "{")
+    .replace(/\}\}/g, "}")
+    .split(/\n\s*\n/)
+    .map((paragraph) =>
+      paragraph
+        .split("\n")
+        .flatMap((line) => {
+          let named = 0;
+          let said = 0;
+          const text = line.replace(/\{([A-Za-z]+)\}/g, (whole, key: string) => {
+            if (key.toLowerCase() === "details") return whole;
+            named += 1;
+            const part = parts[key.toLowerCase()] ?? "";
+            if (part) said += 1;
+            return part;
+          });
+          return named === 0 || said > 0 ? [text.replace(/\s+/g, " ").trim()] : [];
+        })
+        .filter(Boolean)
+        .join("\n")
+        .replace(/\s*\{details\}\s*/gi, `\n\n${details}\n\n`)
+        .trim(),
+    )
+    .filter(Boolean);
+  return paragraphs.length ? paragraphs.join("\n\n") : details;
+}
+
+/** The label (SKU) a card's listing has on eBay or would get, as `listing::sku_of` says it. */
+function skuOf(i: ItemDetail): string {
+  const onEbay = !!i.ebay?.status && ["draft", "scheduled", "listed"].includes(i.ebay.status);
+  if (onEbay && i.ebaySku) return i.ebaySku;
+  const own = i.listingPlan?.sku?.trim();
+  if (own) return own;
+  const alnum = (s: string) => s.replace(/[^A-Za-z0-9]/g, "");
+  const site = (i.ebay?.status && i.ebay.marketplace) || sellingSite().id;
+  const on = site === "EBAY_US" ? "" : `${site.replace(/^EBAY_/, "").toLowerCase()}-`;
+  return `cl-${alnum(i.sessionId).slice(0, 8)}-${on}${alnum(i.eventId)}`.slice(0, 50);
+}
+
+/** eBay has the card's listing at `price`: that is the price asked now, and what it was sent is kept. */
+function offered(i: ItemDetail, price: number, condition?: string | null) {
+  const plan: ListingPlan = { ...i.listingPlan, price: undefined, currency: undefined };
+  if (!slabbed(i)) plan.condition = (condition ?? plan.condition ?? "near_mint") as CardCondition;
+  i.listingPlan = plan;
+  // An offer keeps the label it was made under.
+  i.ebaySku = skuOf(i);
+  i.ebay = { ...i.ebay!, price };
+  ebaySent.set(i.id, listingPrint(i));
+}
+
+/** The cards of `ids`, by session: an eBay job is a session's (`AppState::ebay_start_each`). */
+function bySession(sessionId: string | null, ids: number[] | null): [string, ItemDetail[]][] {
+  if (sessionId) {
+    const cards = items.get(sessionId) ?? [];
+    return [[sessionId, ids ? cards.filter((i) => ids.includes(i.id)) : cards]];
+  }
+  const found = new Map<string, ItemDetail[]>();
+  for (const i of [...items.values()].flat().filter((i) => ids?.includes(i.id))) {
+    found.set(i.sessionId, [...(found.get(i.sessionId) ?? []), i]);
+  }
+  return [...found];
 }
 
 /** An eBay job: one card every 300 ms, announced as the real one is. */
@@ -1516,66 +2074,231 @@ export function installDemo(snapshot?: Snapshot) {
           return structuredClone(settings);
         case "ebay_setup":
         case "ebay_opt_in":
-          return structuredClone(ebaySetup);
+          return setupOn(a.marketplace);
         case "ebay_create_location": {
           const key = `cardloader-${ebaySetup.locations.length + 1}`;
           ebaySetup.locations.push({ id: key, name: `Cardloader (${a.postalCode} ${a.country})` });
           settings.ebay.locationKey = key;
-          return structuredClone(ebaySetup);
+          return setupOn(a.marketplace);
         }
         case "ebay_preview":
           return (items.get(a.sessionId) ?? []).filter((i) => i.status === "done").map(ebayPreview);
+        case "ebay_preview_cards": {
+          const all = [...items.values()].flat();
+          return (a.itemIds as unknown as number[]).flatMap((id) => all.filter((i) => i.id === id)).map(ebayPreview);
+        }
+        case "ebay_jobs":
+          return [...ebayJobs.values()];
         case "ebay_create_drafts": {
           const prices = new Map(
             (a.items as unknown as { itemId: number; price: number }[]).map((d) => [d.itemId, d.price]),
           );
-          const cards = (items.get(a.sessionId) ?? []).filter((i) => prices.has(i.id));
-          ebayDemo(a.sessionId, "drafts", cards, (i) => {
-            const live = i.ebay?.status === "listed";
-            i.ebay = {
-              status: live ? "listed" : "draft",
-              price: prices.get(i.id)!,
-              listingId: i.ebay?.listingId ?? null,
-              error: null,
-            };
-            i.ebayOfferId = `offer-${i.id}`;
-          });
+          const site = sellingSite();
+          const prepare = (sessionId: string, cards: ItemDetail[]) =>
+            ebayDemo(sessionId, "drafts", cards, (i) => {
+              if (i.ebayOfferId && i.ebay && i.ebay.marketplace !== site.id) {
+                const on = EBAY_SITES.find((s) => s.id === i.ebay!.marketplace)?.site ?? i.ebay.marketplace;
+                i.ebay = {
+                  ...i.ebay,
+                  error: `this card is on ${on}: remove it there first to list it on ${site.site}`,
+                };
+                return;
+              }
+              // Published already, live or waiting for its start: it stays so.
+              const was = i.ebay?.status;
+              const published = was === "listed" || was === "scheduled";
+              i.ebay = {
+                status: published ? was : "draft",
+                price: prices.get(i.id)!,
+                marketplace: site.id,
+                currency: site.currency,
+                listingId: i.ebay?.listingId ?? null,
+                startsAt: was === "scheduled" ? (i.ebay?.startsAt ?? null) : null,
+                error: null,
+              };
+              i.ebayOfferId = `offer-${i.id}`;
+              offered(i, prices.get(i.id)!, a.condition as string | null);
+            });
+          for (const [sessionId, cards] of bySession(a.sessionId ?? null, [...prices.keys()]))
+            prepare(sessionId, cards);
           return null;
         }
         case "ebay_publish": {
           const ids = a.itemIds as unknown as number[] | null;
-          const cards = (items.get(a.sessionId) ?? []).filter(
-            (i) => i.ebay?.status === "draft" && (!ids || ids.includes(i.id)),
-          );
-          ebayDemo(a.sessionId, "publish", cards, (i) => {
-            i.ebay = { ...i.ebay!, status: "listed", listingId: `1105${i.id}`, error: null };
-          });
+          // With a start the listings wait for it, and the cards named that wait already are moved to it.
+          const start = a.start ? new Date(a.start).toISOString() : null;
+          for (const [sessionId, all] of bySession(a.sessionId ?? null, ids)) {
+            const cards = all.filter(
+              (i) => i.ebay?.status === "draft" || (!!start && !!ids && i.ebay?.status === "scheduled"),
+            );
+            ebayDemo(sessionId, "publish", cards, (i) => {
+              // A listing changed since it was prepared is sent first.
+              if (i.ebay?.status === "draft") offered(i, askingPrice(i, i.ebay.currency) ?? i.ebay.price ?? 0);
+              i.ebay = {
+                ...i.ebay!,
+                status: start ? "scheduled" : "listed",
+                listingId: `1105${i.id}`,
+                startsAt: start,
+                error: null,
+              };
+            });
+          }
+          return null;
+        }
+        case "plan_listings": {
+          const all = [...items.values()].flat();
+          let changed = 0;
+          for (const edit of a.edits as unknown as ListingEdit[]) {
+            const i = all.find((x) => x.id === edit.itemId);
+            if (!i) continue;
+            const was = JSON.stringify(i.listingPlan ?? {});
+            const { price, acceptPercent, declinePercent, autographed, vintage } = edit;
+            const plan: ListingPlan = { ...i.listingPlan, ...edit, itemId: undefined } as ListingPlan;
+            // The edit's own price, shares and yes-or-nos are read below: 0 or "" clears one.
+            Object.assign(plan, {
+              price: i.listingPlan?.price,
+              acceptPercent: i.listingPlan?.acceptPercent,
+              declinePercent: i.listingPlan?.declinePercent,
+              autographed: i.listingPlan?.autographed,
+              vintage: i.listingPlan?.vintage,
+            });
+            const yesNo = (said: string) => (said ? said === "yes" : undefined);
+            if (autographed !== undefined) plan.autographed = yesNo(autographed);
+            if (vintage !== undefined) plan.vintage = yesNo(vintage);
+            if (plan.language === "") plan.language = undefined;
+            if (plan.country === "") plan.country = undefined;
+            plan.sku = plan.sku?.trim() || undefined;
+            plan.description = plan.description?.trim() || undefined;
+            if (plan.sku && plan.sku !== i.listingPlan?.sku) {
+              if (!/^[A-Za-z0-9._-]{1,50}$/.test(plan.sku) || /^cl-/i.test(plan.sku))
+                throw "a custom label (SKU) is made of letters, digits, - _ and .";
+              if (i.ebay?.status)
+                throw "this card's listing is on eBay under its label: remove the listing to give it another";
+              const taken = all.some(
+                (x) => x.id !== i.id && x.listingPlan?.sku?.toLowerCase() === plan.sku!.toLowerCase(),
+              );
+              if (taken) throw `another card has the label ${plan.sku}`;
+            }
+            const currency = i.ebay?.status ? i.ebay.currency : sellingSite().currency;
+            if (price !== undefined) {
+              const own = price > 0 && !(i.ebay?.currency === currency && i.ebay.price === price);
+              plan.price = own ? price : undefined;
+              plan.currency = own ? currency : undefined;
+            }
+            if (acceptPercent !== undefined) plan.acceptPercent = acceptPercent || undefined;
+            if (declinePercent !== undefined) plan.declinePercent = declinePercent || undefined;
+            if (plan.acceptPercent && plan.declinePercent && plan.declinePercent >= plan.acceptPercent)
+              throw "offers are declined under a lower price than they are accepted at";
+            if (JSON.stringify(plan) === was) continue;
+            i.listingPlan = plan;
+            changed += 1;
+            void emit("item-updated", summary(i));
+          }
+          return changed;
+        }
+        case "ebay_update": {
+          for (const [sessionId, all] of bySession(a.sessionId ?? null, a.itemIds as unknown as number[])) {
+            const cards = all.filter((i) => i.ebay?.status && ["draft", "scheduled", "listed"].includes(i.ebay.status));
+            ebayDemo(sessionId, "update", cards, (i) =>
+              offered(i, askingPrice(i, i.ebay!.currency) ?? i.ebay!.price ?? 0),
+            );
+          }
           return null;
         }
         case "ebay_refresh": {
           const s = sessions.find((x) => x.id === a.sessionId);
           if (s) s.ebayCheckedAt = now();
-          const listed = (items.get(a.sessionId) ?? []).filter((i) => i.ebay?.status === "listed");
-          // A forced check finds the first listing sold.
-          ebayDemo(a.sessionId, "refresh", listed, (i) => {
-            if (a.force && i === listed[0]) i.ebay = { ...i.ebay!, status: "sold" };
+          const all = items.get(a.sessionId) ?? [];
+          const listed = all.filter((i) => i.ebay?.status === "listed");
+          const waiting = all.filter((i) => i.ebay?.status === "scheduled");
+          // A forced check finds the first listing sold; a scheduled one whose start has come is live.
+          ebayDemo(a.sessionId, "refresh", [...listed, ...waiting], (i) => {
+            if (i.ebay?.status === "scheduled") {
+              if (new Date(i.ebay.startsAt ?? 0).getTime() <= Date.now()) {
+                i.ebay = { ...i.ebay, status: "listed", startsAt: null };
+              }
+              return;
+            }
+            if (a.force && i === listed[0]) {
+              i.sold = { at: now(), price: i.ebay!.price, currency: i.ebay!.currency, via: "eBay", picked: false };
+              i.ebay = { ...i.ebay!, status: "sold" };
+            }
           });
           return null;
         }
         case "ebay_remove": {
-          const ids = a.itemIds as unknown as number[];
-          const cards = (items.get(a.sessionId) ?? []).filter((i) => ids.includes(i.id));
-          ebayDemo(a.sessionId, "remove", cards, (i) => {
-            if (i.ebay?.status === "sold") i.ebay = { ...i.ebay, error: "a sold card stays on eBay" };
-            else Object.assign(i, { ebay: null, ebayOfferId: null, ebayImages: [] });
-          });
+          for (const [sessionId, cards] of bySession(a.sessionId ?? null, a.itemIds as unknown as number[])) {
+            ebayDemo(sessionId, "remove", cards, (i) => {
+              if (i.ebay?.status === "sold") {
+                i.ebay = { ...i.ebay, error: "a sold card stays on eBay" };
+                return;
+              }
+              // The price it was offered at stays the one asked for it.
+              if (i.ebay?.price != null && i.listingPlan?.price == null)
+                i.listingPlan = { ...i.listingPlan, price: i.ebay.price, currency: i.ebay.currency };
+              ebaySent.delete(i.id);
+              Object.assign(i, { ebay: null, ebayOfferId: null, ebayImages: [] });
+            });
+          }
           return null;
         }
         case "ebay_cancel":
         case "cancel_export":
           return null;
         case "plugin:dialog|save":
-          return "/Users/demo/Cards/export.csv";
+          return zipAsked(a) ? "/Users/demo/Documents/cardloader-backup.zip" : "/Users/demo/Cards/export.csv";
+        // Only a backup is ever "picked": the folder pickers of other dialogs stay cancelled, as before.
+        case "plugin:dialog|open":
+          return zipAsked(a) ? "/Users/demo/Documents/cardloader-backup.zip" : null;
+        case "export_backup":
+          return backupDemo(!!a.originals);
+        case "inspect_backup":
+          return backupInfo(true);
+        case "import_backup":
+          return backupDemo(true);
+        case "restart_app":
+          // The demo's data is made again on every load, which is what a restore of the demo's backup gives.
+          setTimeout(() => window.location.reload(), 600);
+          return null;
+        case "delete_all_data": {
+          const cards = [...items.values()].flat();
+          const onEbay = cards.filter((i) => ["draft", "scheduled", "listed"].includes(i.ebay?.status ?? "")).length;
+          if (onEbay && !a.leaveListings)
+            throw `${onEbay} card(s) have a listing on eBay: remove them from eBay first, or say that their listings stay there`;
+          const deleted = { sessions: sessions.length, cards: cards.length, chats: demoChatCount() };
+          demoChat(cmd, a, chatData);
+          items.clear();
+          for (const s of sessions.splice(0)) void emit("session-deleted", s.id);
+          if (a.groups) {
+            groups.collection = [];
+            groups.location = [];
+            for (const v of settings.cardViews) {
+              if (v.collectionId) v.collectionId = null;
+              if (v.locationId) v.locationId = null;
+            }
+          }
+          return deleted;
+        }
+        case "list_chats":
+        case "get_chat":
+        case "send_chat":
+        case "answer_chat":
+        case "stop_chat":
+        case "delete_chat":
+        case "set_chat_mode":
+          return demoChat(cmd, a, chatData);
+        case "set_llm_key": {
+          const service = a.service as unknown as LlmService;
+          const kept = settings.llmKeys.filter((s) => s !== service);
+          settings.llmKeys = String(a.key ?? "").trim() ? [...kept, service] : kept;
+          return structuredClone(settings);
+        }
+        case "llm_models": {
+          const service = a.service as unknown as LlmService;
+          if (service !== "openrouter" && !settings.llmKeys.includes(service))
+            throw `no ${LLM_NAMES[service]} API key — add it in Settings → LLM services`;
+          return new Promise((resolve) => setTimeout(() => resolve(structuredClone(llmModels[service])), 500));
+        }
         case "set_imgbb_key":
           settings.imgbbKeySet = !!String(a.key ?? "").trim();
           return structuredClone(settings);
@@ -1642,8 +2365,20 @@ export function installDemo(snapshot?: Snapshot) {
         }
         case "ebay_job":
           return ebayJobs.get(a.sessionId) ?? null;
-        case "ebay_listing_url":
-          return `https://sandbox.ebay.com/itm/${a.listingId}`;
+        case "ebay_listing_url": {
+          const site = EBAY_SITES.find((s) => s.id === a.marketplace) ?? EBAY_SITES[0];
+          return `https://www.${site.site}/itm/${a.listingId}`;
+        }
+        case "preview_description": {
+          const all = [...items.values()].flat();
+          const card = all.find((x) => x.id === a.itemId) ?? all.find((x) => x.status === "done" && x.name);
+          if (!card) throw "no card to describe";
+          const wording = String(a.wording ?? settings.ebay.description ?? "");
+          const own = String(a.own ?? card.listingPlan?.description ?? "");
+          const text = describeListing(card, own.trim() || wording.trim());
+          // The markup eBay is sent: roughly a tag pair per line.
+          return { text, length: text.length + 9 * text.split("\n").length, limit: 4000 };
+        }
         case "dashboard_activity":
           return snapshotMode ? activityOfCards(a.days) : activity(a.days);
         case "mcp_status":
@@ -1666,7 +2401,7 @@ export function installDemo(snapshot?: Snapshot) {
           const n = a.session as unknown as Session;
           const s: Session = {
             ...n,
-            id: `demo-${sessions.length + 1}`,
+            id: newSessionId(),
             status: "draft",
             error: null,
             createdAt: now(),
@@ -1717,7 +2452,7 @@ export function installDemo(snapshot?: Snapshot) {
           const n = a.session as unknown as Session;
           const s: Session = {
             ...n,
-            id: `demo-${sessions.length + 1}`,
+            id: newSessionId(),
             status: "completed",
             error: null,
             createdAt: now(),
@@ -1838,10 +2573,30 @@ export function installDemo(snapshot?: Snapshot) {
         case "get_remote_session":
           return { session: { ...remote, id: a.id }, summary: null };
         case "run_session":
-          return simulate(a.id);
+          // As in Rust: `source: false` analyses only the queued cards again, nothing new from the source.
+          return a.source === false ? analyseQueued(a.id) : simulate(a.id);
+        case "retry_items": {
+          // As `db::requeue`: the chosen finished or failed cards (else every failed one) go back to the queue.
+          const wanted = a.itemIds as number[] | null | undefined;
+          const again = (items.get(a.id) ?? []).filter((i) =>
+            wanted ? wanted.includes(i.id) && (i.status === "done" || i.status === "error") : i.status === "error",
+          );
+          for (const i of again) {
+            Object.assign(i, { status: "queued", error: null });
+            void emit("item-updated", summary(i));
+          }
+          void emit("session-updated", session(a.id));
+          return again.length;
+        }
         case "add_to_cards": {
           // The finished identified cards get a price, a grade or a crop, as a run of only those stages would give.
-          const add = a.add as { prices?: string | null; grading?: string | null; crops?: boolean };
+          const add = a.add as {
+            prices?: string | null;
+            grading?: string | null;
+            gradeEngine?: string | null;
+            llmService?: string | null;
+            crops?: boolean;
+          };
           const wanted = a.itemIds as number[] | null;
           const list = (items.get(a.id) ?? []).filter(
             (i) => i.idType && (i.status === "done" || i.status === "error") && (!wanted || wanted.includes(i.id)),
@@ -1860,6 +2615,19 @@ export function installDemo(snapshot?: Snapshot) {
               i.price = i.marketRange?.median ?? i.price;
             }
             if (add.grading && add.grading !== "off") i.grade = i.grade ?? 8.5;
+            if (add.grading === "grade" && (add.gradeEngine === "agent" || add.gradeEngine === "llm"))
+              Object.assign(i, {
+                grade: 8.5,
+                condition: "Near Mint",
+                grading: agentGrading(
+                  8.5,
+                  "Sharp corners, a light print line on the front.",
+                  add.gradeEngine === "llm" ? `llm/${add.llmService}` : "agent",
+                ),
+                ...(add.gradeEngine === "llm"
+                  ? { inputTokens: (i.inputTokens ?? 0) + 5200, outputTokens: (i.outputTokens ?? 0) + 640 }
+                  : {}),
+              });
             if (add.crops && i.previewPath) {
               // As a card cut here is kept: the corners someone found, no picture of Ximilar's.
               i.crop = {
@@ -1901,7 +2669,86 @@ export function installDemo(snapshot?: Snapshot) {
         case "get_item":
           return [...items.values()].flat().find((i) => i.id === a.id);
         case "search_cards":
-          return searchCards(String(a.query ?? ""), a.filter, a.limit ?? 1000);
+          return searchCards(a.query, a.limit ?? 1000, a.offset ?? 0);
+        case "get_inventory":
+          return inventory();
+        case "group_items": {
+          const kind = a.kind as GroupKind;
+          const id = (a.group as number | null) ?? null;
+          return changeCards(a.itemIds, (i) => {
+            if ((i[idField(kind)] ?? null) === id) return false;
+            setGroup(kind, i, id);
+          });
+        }
+        case "create_group": {
+          const group = groupNamed(a.kind, String(a.name))!;
+          if (a.color) group.color = String(a.color);
+          return inventory()[a.kind === "collection" ? "collections" : "locations"].find((g) => g.id === group.id);
+        }
+        case "edit_group": {
+          const kind = a.kind as GroupKind;
+          const group = groups[kind].find((g) => g.id === a.id)!;
+          const name = String(a.name).trim();
+          const other = groups[kind].find((g) => g.id !== group.id && g.name.toLowerCase() === name.toLowerCase());
+          if (!other) {
+            Object.assign(group, { name, color: a.color || undefined });
+            // The names shown with the cards follow, as Rust reads them with each card.
+            for (const i of [...items.values()].flat()) {
+              if (i[idField(kind)] === group.id) setGroup(kind, i, group.id);
+            }
+            return group.id;
+          }
+          // As in Rust: the name of another one joins the two, and that one stays.
+          moveGroup(kind, group.id, other.id);
+          return other.id;
+        }
+        case "delete_group":
+          return moveGroup(a.kind, a.id, null);
+        case "save_card_columns":
+          if (a.listings) settings.listingColumns = a.columns ?? null;
+          else settings.cardColumns = a.columns ?? null;
+          return a.columns ?? null;
+        case "save_column_widths": {
+          const tables = { ...settings.columnWidths };
+          if (Object.keys(a.widths).length) tables[a.table] = a.widths;
+          else delete tables[a.table];
+          settings.columnWidths = tables;
+          return a.widths;
+        }
+        case "sell_items": {
+          const sale = a.sale as SaleInput;
+          const at = sale.at ? (sale.at.length === 10 ? `${sale.at}T12:00:00.000Z` : sale.at) : now();
+          const sold = changeCards(a.itemIds, (i) => {
+            if (i.sold) return false;
+            i.sold = {
+              at,
+              price: sale.price ?? i.price,
+              currency: sale.price == null ? i.priceCurrency : sale.currency || "USD",
+              via: sale.via.trim(),
+              picked: !sale.toPick,
+            };
+          });
+          return { sold, ending: 0, stillListed: 0 };
+        }
+        case "restock_items":
+          return changeCards(a.itemIds, (i) => {
+            if (!i.sold) return false;
+            i.sold = null;
+          });
+        case "pick_items":
+          return changeCards(a.itemIds, (i) => {
+            if (!i.sold || i.sold.picked === a.picked) return false;
+            i.sold = { ...i.sold, picked: a.picked };
+          });
+        case "save_card_views":
+          settings.cardViews = (a.views as SavedView[]).map((v, n) => ({
+            ...v,
+            id: v.id || `view-${Date.now()}-${n}`,
+          }));
+          return structuredClone(settings.cardViews);
+        case "print_page":
+          window.print();
+          return null;
         case "turn_item":
           return turnItem([...items.values()].flat().find((i) => i.id === a.id)!);
         case "turn_items": {
@@ -1927,8 +2774,6 @@ export function installDemo(snapshot?: Snapshot) {
             }),
             (i) => Object.assign(i, { reviewed: a.reviewed, agentReviewed: false, reviewNote: "" }),
           );
-        case "locate_items":
-          return changeItems(a.sessionId, a.itemIds, (i) => (i.location = String(a.location).trim()));
         case "delete_items": {
           const list = items.get(a.sessionId) ?? [];
           const ids = new Set<number>(a.itemIds);
@@ -1968,6 +2813,9 @@ export function installDemo(snapshot?: Snapshot) {
           const results = [remote].filter((r) => r.name.toLowerCase().includes(q));
           return { count: results.length, next: null, previous: null, results };
         }
+        case "list_remote_items":
+          // The Cards Cloud session's cards aren't in the preview: an empty list, so its page still opens.
+          return { count: 0, next: null, previous: null, results: [] };
         default:
           return null;
       }

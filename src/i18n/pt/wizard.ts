@@ -24,7 +24,7 @@ const messages: Messages<typeof en> = {
     text: "Escolha um e toda nova sessão já vem com ele, para o Ximilar buscar só cartas desse jogo. Escolha vários, ou nenhum, para decidir em cada sessão.",
   },
   goals: {
-    title: "O que você quer descobrir?",
+    title: "O que os resultados devem incluir?",
     text: "Escolha tudo o que precisar.",
     identification: "Identificação",
     identificationHint: "Nome, coleção e número de cada carta",
@@ -38,12 +38,12 @@ const messages: Messages<typeof en> = {
     cropsHint: "Cada carta recortada e endireitada, salva em uma pasta",
   },
   sources: {
-    title: "Como você vai trazer as cartas?",
-    text: "Escolha tudo o que usa. A primeira opção abre com Nova sessão.",
+    title: "De onde vêm suas cartas?",
+    text: "Escolha tudo o que usa. Nova sessão pré-seleciona a primeira das escolhidas, na ordem desta lista.",
     scanner: "Scanner",
     scannerHint: "Um scanner de documentos com alimentador, ex. RICOH fi-8170",
     folder: "Pasta de imagens",
-    folderHint: "Fotos ou digitalizações que já estão neste computador",
+    folderHint: "Fotos ou digitalizações do seu computador",
     watchFolder: "Pasta monitorada",
     watchFolderHint: "As cartas são analisadas conforme novas imagens chegam a uma pasta",
     csv: "Arquivo CSV",
@@ -60,7 +60,7 @@ const messages: Messages<typeof en> = {
     tokenSaved: "Já salvo, deixe vazio para mantê-lo",
     tokenPaste: "Cole seu token",
     tokenHelp:
-      "Você o encontra no <link>Ximilar App</link>, no seu perfil. Também pode adicioná-lo depois em Configurações.",
+      "Você o encontra no <link>Ximilar App</link>, no seu perfil. Também pode adicioná-lo depois em Configurações. Ainda não tem conta? <signup>Cadastre-se</signup> – o Collectibles Recognition exige o plano Business ou um teste.",
     pricesNeedApi:
       "Os preços da Ximilar vêm só com a identificação dela: com o modelo local, use os preços dos anúncios do eBay (suas chaves do eBay nas Configurações).",
     roughGrades:

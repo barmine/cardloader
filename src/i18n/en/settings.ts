@@ -19,16 +19,18 @@ export default {
   tabs: {
     ximilar: "Ximilar API",
     models: "Local models",
+    llm: "LLM services",
     sessions: "New sessions",
     ebay: "Selling",
     scanner: "Scanner",
     agents: "AI agents",
     shortcuts: "Keyboard shortcuts",
+    backup: "Backup",
     about: "About",
   },
   ximilar: {
     title: "Ximilar API",
-    text: "Cardloader calls the Ximilar Collectibles Recognition and Card Grading APIs with your token. Find it in the <link>Ximilar App</link> under your profile.",
+    text: "Cardloader calls the Ximilar Collectibles Recognition and Card Grading APIs with your token. Find it in the <link>Ximilar App</link> under your profile. No account yet? <signup>Sign up</signup> – collectibles recognition needs the Business plan or a trial.",
     token: "API token",
     tokenPlaceholder: "Paste your API token",
     saveToken: "Save token",
@@ -49,6 +51,21 @@ export default {
   models: {
     title: "Local models",
     text: "Vision models that identify cards on this computer, free and offline. Larger models read the small print more reliably but are slower and need more memory; <b>⋯ → Compare with local model…</b> on a Ximilar session shows how each does on your cards. The chosen model is the one new sessions use.",
+  },
+  llm: {
+    title: "LLM services",
+    text: "Identify, grade and crop cards with a model of OpenAI, Claude or OpenRouter, over its API and with your own key: choose <b>LLM service (API)</b> in New session. The cards’ pictures are sent to the service, and it bills your account per token.",
+    service: "New sessions start with",
+    key: "API key",
+    keyPlaceholder: "Paste your {service} API key",
+    getKey: "Get a key",
+    test: "Test key",
+    works: { one: "The key works: {count} model", other: "The key works: {count} models" },
+    model: "Default model",
+    modelHint: "Used unless a session names another.",
+    openrouterHint: "One key for the models of many companies.",
+    keySaved: "API key saved",
+    unsaved: "This key isn’t saved yet.",
   },
   sessions: {
     identification: "Identification",
@@ -80,7 +97,11 @@ export default {
     runSetup: "Run setup again",
     agentTitle: "AI agent",
     agentText:
-      "Claude or another agent connected in AI agents reads each card from its pictures, and can price and crop the cards too. Grading uses Ximilar or the local model.",
+      "Claude or another agent connected in AI agents reads each card from its pictures, and can price, grade and crop the cards too. Grading uses Ximilar unless you choose the agent in New session’s Grade tab.",
+    llmTitle: "LLM service",
+    llmText:
+      "OpenAI, Claude or OpenRouter, with your own API key: a large model reads each card from its pictures, and can grade and crop it too. The service bills you per token; no prices or candidates.",
+    llmUses: "New sessions use {service} with {model}. <link>Change it in LLM services</link>",
   },
   scanner: {
     title: "Scanner",
@@ -127,7 +148,8 @@ export default {
       delete: "Delete",
       deleteHint: "cards and sessions, also in Cards Cloud",
       market: "Marketplaces",
-      marketHint: "eBay drafts, publishing and removing listings; Whatnot and Shopify exports (they upload pictures)",
+      marketHint:
+        "preparing, publishing and removing eBay listings; Whatnot and Shopify exports (they upload pictures)",
       settings: "Settings",
       settingsHint: "the defaults of new sessions (never your tokens or keys)",
       web: "Search the internet",
@@ -141,7 +163,7 @@ export default {
     saveToStart: "Save to start it.",
     instructions: {
       label: "Your instructions",
-      hint: "Given to your agent with every card it identifies, prices or crops, in every session. A session can add its own.",
+      hint: "Given to your agent with every card it identifies, prices, grades or crops, in every session. A session can add its own.",
       placeholder:
         "e.g. Name a parallel only when the card’s finish or serial number shows it, as the set’s checklist names it (Green Wave, Blue Refractor), not by a colour of the design.",
     },
@@ -182,6 +204,68 @@ export default {
   },
   language: {
     text: "The language of Cardloader's screens. Exports, card names and messages from Ximilar stay as they are.",
+  },
+  appearance: {
+    title: "Appearance",
+    text: "Light or dark, or the way your computer is set.",
+    system: "Same as the computer",
+    light: "Light",
+    dark: "Dark",
+  },
+  backup: {
+    title: "Back up everything",
+    text: "One file with everything Cardloader keeps: sessions, cards, collections, boxes, sales, settings, and the pictures it made of your cards. Keep it somewhere safe, or restore it on another computer.",
+    originals: "Include my own pictures",
+    originalsHint:
+      "The files in your own folders that the cards were read from. Another computer needs them for crops, exports and eBay pictures; cards show their previews without them. The backup gets larger.",
+    save: "Save a backup…",
+    starting: "Starting…",
+    files: "{done} of {total} files",
+    saved: "Backup saved ({size})",
+    show: "Show in folder",
+    notIncluded:
+      "Not in a backup: the API token, the eBay sign-in and other keys (enter them again on another computer), downloaded local models, and crops saved to your own folders.",
+    restore: {
+      title: "Restore a backup",
+      text: "Replaces everything in Cardloader on this computer with what a backup holds. Cardloader restarts to finish.",
+      choose: "Choose a backup…",
+      confirmTitle: "Restore this backup?",
+      made: "Made",
+      version: "Cardloader version",
+      sessions: "Sessions",
+      cards: "Cards",
+      pictures: "Files",
+      withOriginals: "{files} + {originals} of your own pictures",
+      size: "Size",
+      warning:
+        "Every session, card and setting now on this computer is replaced and can’t be brought back. Save a backup first if you might need them. The API token and other keys on this computer stay.",
+      confirm: "Replace everything and restart",
+      restarting: "Restarting Cardloader…",
+    },
+    clear: {
+      title: "Delete all data",
+      text: "Deletes every session and card from Cardloader on this computer, with the pictures it made of them, and the Chat page’s conversations. Your settings, the API token and other keys stay.",
+      choose: "Delete all data…",
+      confirmTitle: "Delete all data?",
+      groups: "Collections and boxes",
+      chats: "Conversations",
+      onEbay: "With a listing on eBay",
+      alsoGroups: "Also delete collections and boxes",
+      groupsKept: "They stay, without cards.",
+      warning:
+        "Every session, card and sale on this computer is deleted and can’t be brought back. Save a backup first if you might need them. Your own picture folders aren’t touched, and copies in Cards Cloud stay.",
+      running: "Running sessions are stopped first.",
+      ebay: {
+        one: "{count} card has a listing on eBay (unpublished, scheduled or live). The listing stays on eBay, but Cardloader can no longer change or end it. To end it, remove it from eBay on the Marketplaces page first.",
+        other:
+          "{count} cards have a listing on eBay (unpublished, scheduled or live). The listings stay on eBay, but Cardloader can no longer change or end them. To end them, remove them from eBay on the Marketplaces page first.",
+      },
+      leaveListings: "Delete anyway and leave the listings on eBay",
+      nothing: "There is nothing to delete.",
+      confirm: "Delete everything",
+      deleting: "Deleting…",
+      done: "All data was deleted.",
+    },
   },
   shortcuts: {
     text: "Press ? anywhere to see them. On macOS they use the Command key (⌘), on Windows and Linux Ctrl.",
@@ -227,10 +311,17 @@ export default {
       sandbox: "Sandbox",
       sandboxHint: "test listings",
       appId: "App ID (Client ID)",
+      appIdInfo:
+        "The public name of your keyset. On developer.ebay.com, open Application Keys: it is the App ID (Client ID) of the keyset for the environment chosen here.",
       ruName: "RuName (eBay Redirect URL name)",
+      ruNameInfo:
+        "The name of your keyset’s sign-in settings, which Cardloader needs to connect your account. It is not a web address. On developer.ebay.com, open Application Keys › User Tokens › Get a Token from eBay via Your Application and add an eBay Redirect URL: the RuName is listed there.",
       certId: "Cert ID (Client Secret)",
+      certIdInfo:
+        "The secret of your keyset, like a password: don’t share it. On developer.ebay.com, open Application Keys: it is the Cert ID (Client Secret) of the same keyset.",
       certPlaceholder: "Paste the Cert ID",
       certNote: "Kept with the API token; changing the keys disconnects eBay.",
+      unsaved: "The keys above aren’t saved yet.",
       search:
         "These keys also let you, and AI agents, search a card's active eBay listings for its price range: no eBay login needed for that.",
       searchSite: "Search prices on",
@@ -253,7 +344,10 @@ export default {
     },
     listings: {
       title: "Listings",
-      text: "What new listings use. Cards are listed on eBay US (EBAY_US), priced in US dollars, one of each, at a fixed price until sold.",
+      text: "What new listings use. Cards are listed on the site chosen here, priced in its currency, one of each, at a fixed price until sold.",
+      site: "Sell on",
+      siteHint:
+        "Listings there are written in its language and priced in its currency. Shipping, payment and return policies belong to one site: choose them again for another.",
       loading: "Loading your eBay account…",
       policiesOff:
         "Business policies are off for this account; listings need them. Turn them on, then create shipping, payment and return policies in Seller Hub.",
@@ -269,6 +363,14 @@ export default {
       addLocation: "Add location",
       reload: "Reload policies",
       reloadHint: "Changed policies on eBay? Reload them here, then Save.",
+    },
+    description: {
+      title: "Listing description",
+      text: "What the description of every eBay listing says. Left empty, Cardloader writes it: the title, what is known of the card, and that the pictures show the card sold. Write your own to add shipping, returns or a greeting. One listing can have its own in its options on the Marketplaces page.",
+      placeholder:
+        "Leave empty for Cardloader’s description, or write for example:\n\nShipped in a sleeve and toploader within one working day.\n\n{details}",
+      changed:
+        "After Save, listings that are already on eBay keep their description until you update them on the Marketplaces page, where they show as changed.",
     },
     hosting: {
       title: "Picture hosting",

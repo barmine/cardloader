@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::db::Db;
-use crate::model::{Engine, GradingMode, Prices, Reviewer};
+use crate::model::{Engine, GradingMode, LlmService, Prices, Reviewer};
 use crate::runner::tests::{mock_ximilar, Recorder};
 use crate::runner::{AgentTask, Runner};
-use crate::settings::{McpSettings, Settings, SettingsStore};
+use crate::settings::{LlmSettings, McpSettings, Secret, Settings, SettingsStore};
 
 struct Agent {
     http: reqwest::Client,
@@ -156,6 +156,9 @@ async fn agent_runs_and_reviews_a_folder() {
         .collect();
     assert!(names.contains(&"create_session") && names.contains(&"get_card"));
     for tool in [
+        "next_cards_to_grade",
+        "card_closeups",
+        "grade_cards",
         "next_cards_to_crop",
         "preview_crop",
         "crop_cards",
@@ -177,7 +180,8 @@ async fn agent_runs_and_reviews_a_folder() {
         .ok(
             "create_session",
             json!({"path": cards.to_string_lossy(), "card_type": "tcg", "game": "pokemon",
-                   "alphabet": "English", "known_side": true}),
+                   "alphabet": "English", "known_side": true,
+                   "location": "Box 3, Row B", "collection": "For sale"}),
         )
         .await;
     let session_id = created["id"].as_str().unwrap().to_string();
@@ -222,6 +226,143 @@ async fn agent_runs_and_reviews_a_folder() {
     assert_eq!(ids.len(), 2);
     assert_eq!(listed["cards"][0]["name"], "Charizard ex");
     assert_eq!(listed["cards"][0]["confidence"], "high");
+
+    // Inventory: the cards came into the session's box and collection; one moves, sells, is pulled and comes back.
+    for tool in [
+        "get_inventory",
+        "create_collection",
+        "create_location",
+        "edit_collection",
+        "edit_location",
+        "set_collection",
+        "mark_sold",
+        "mark_picked",
+    ] {
+        assert!(names.contains(&tool), "{tool}");
+    }
+    assert_eq!(listed["cards"][0]["location"], "Box 3, Row B");
+    assert_eq!(listed["cards"][0]["collection"], "For sale");
+    let moved = agent
+        .ok(
+            "set_collection",
+            json!({"item_ids": [ids[1]], "collection": "Personal"}),
+        )
+        .await;
+    assert_eq!(moved["changed"], 1);
+    let made = agent
+        .ok(
+            "create_collection",
+            json!({"name": "Consignment", "color": "teal"}),
+        )
+        .await;
+    assert_eq!(made["collection"], "Consignment");
+    let inventory = agent.ok("get_inventory", json!({})).await;
+    assert_eq!(
+        inventory["collections"],
+        json!([
+            {"id": 3, "name": "Consignment", "cards": 0, "color": "teal"},
+            {"id": 1, "name": "For sale", "cards": 1, "values": [{"currency": "USD", "total": 12.5}]},
+            {"id": 2, "name": "Personal", "cards": 1, "values": [{"currency": "USD", "total": 12.5}]}
+        ])
+    );
+    assert_eq!(
+        inventory["locations"],
+        json!([{"id": 1, "name": "Box 3, Row B", "cards": 2, "values": [{"currency": "USD", "total": 25.0}]}])
+    );
+    let sold = agent
+        .ok(
+            "mark_sold",
+            json!({"item_ids": [ids[0]], "price": 20, "via": "Card show", "date": "2026-12-10"}),
+        )
+        .await;
+    assert_eq!(
+        (&sold["sold"], &sold["alreadySold"]),
+        (&json!(1), &json!(0))
+    );
+    let to_pick = agent.ok("search_cards", json!({"stock": "to_pick"})).await;
+    assert_eq!(to_pick["matching"], 1);
+    assert_eq!(to_pick["cards"][0]["id"], ids[0]);
+    assert_eq!(to_pick["cards"][0]["sold"]["via"], "Card show");
+    assert_eq!(to_pick["cards"][0]["sold"]["price"], 20.0);
+    assert_eq!(
+        to_pick["cards"][0]["sold"]["at"],
+        "2026-12-10T12:00:00.000Z"
+    );
+    let in_stock = agent
+        .ok(
+            "search_cards",
+            json!({"stock": "in_stock", "collection": "personal"}),
+        )
+        .await;
+    assert_eq!(
+        in_stock["matching"], 1,
+        "a collection is found whatever its case"
+    );
+    assert_eq!(in_stock["cards"][0]["id"], ids[1]);
+    // Collections and boxes are named, coloured, joined and deleted by their names; the cards stay with them.
+    let made = agent
+        .ok(
+            "create_location",
+            json!({"name": "Box 9", "color": "amber"}),
+        )
+        .await;
+    assert_eq!(made["location"], "Box 9");
+    let renamed = agent
+        .ok(
+            "edit_collection",
+            json!({"name": "personal", "new_name": "Keep", "color": "violet"}),
+        )
+        .await;
+    assert_eq!(
+        (&renamed["collection"], &renamed["joined"]),
+        (
+            &json!({"id": 2, "name": "Keep", "cards": 1, "color": "violet"}),
+            &json!(false)
+        )
+    );
+    let kept = agent
+        .ok(
+            "search_cards",
+            json!({"stock": "in_stock", "collection": "Keep"}),
+        )
+        .await;
+    assert_eq!(kept["cards"][0]["id"], ids[1]);
+    assert_eq!(kept["cards"][0]["collection"], "Keep");
+    let joined = agent
+        .ok(
+            "edit_location",
+            json!({"name": "Box 3, Row B", "new_name": "box 9"}),
+        )
+        .await;
+    assert_eq!(
+        (&joined["location"]["name"], &joined["joined"]),
+        (&json!("Box 9"), &json!(true))
+    );
+    assert_eq!(joined["location"]["color"], "amber");
+    let (unknown, failed) = agent
+        .tool(
+            "edit_collection",
+            json!({"name": "Nowhere", "color": "red"}),
+        )
+        .await;
+    assert!(
+        failed && unknown.to_string().contains("get_inventory"),
+        "{unknown}"
+    );
+    // Deleting one is for agents that may delete.
+    assert!(!names.contains(&"delete_collection") && !names.contains(&"delete_location"));
+    let (refusal, failed) = agent
+        .tool("delete_collection", json!({"name": "Consignment"}))
+        .await;
+    assert!(failed, "{refusal}");
+    let picked = agent.ok("mark_picked", json!({"item_ids": [ids[0]]})).await;
+    assert_eq!(picked["changed"], 1);
+    assert_eq!(agent.ok("get_inventory", json!({})).await["toPick"], 0);
+    let back = agent
+        .ok("mark_sold", json!({"item_ids": ids, "sold": false}))
+        .await;
+    assert_eq!(back["backInStock"], 1);
+    assert_eq!(db.item_summary(ids[0]).unwrap().sold, None);
 
     // The card comes with its candidates and its picture.
     let card = agent
@@ -509,6 +650,17 @@ async fn agent_runs_and_reviews_a_folder() {
     assert!(
         text.contains("next_cards_to_crop with session \"Binder\"")
             && text.contains("preview_crop"),
+        "{text}"
+    );
+    let prompt = agent
+        .rpc(
+            "prompts/get",
+            json!({"name": "grade_session", "arguments": {"path": "/cards"}}),
+        )
+        .await;
+    let text = prompt["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(
+        text.contains("path \"/cards\"") && text.contains("card_closeups"),
         "{text}"
     );
     let prompt = agent
@@ -891,8 +1043,11 @@ async fn agent_writes_listing_titles() {
     RgbImage::from_pixel(630, 880, Rgb([20, 90, 160]))
         .save(cards.join("a.png"))
         .unwrap();
-    let (_mcp, state, agent) =
-        app_with_agent(dir.path(), &server.uri(), McpSettings::default()).await;
+    let allowed = McpSettings {
+        allow_market: true,
+        ..McpSettings::default()
+    };
+    let (_mcp, state, agent) = app_with_agent(dir.path(), &server.uri(), allowed).await;
     let mut settings = state.settings.get();
     let template = |name: &str, pattern: &str| crate::model::TitleTemplate {
         name: name.into(),
@@ -1070,6 +1225,28 @@ async fn agent_writes_listing_titles() {
         }
         let card = agent.ok("get_card", json!({"item_id": item})).await;
         assert_eq!(card["listingTitle"], automatic);
+        // What a listing asks apart from the card is the agent's to set too; nothing goes to eBay for it.
+        let asked = json!({"edits": [{"itemId": item, "price": 19.5, "bestOffer": true, "declinePercent": 80}]});
+        let changed = agent.ok("edit_listings", asked.clone()).await;
+        assert_eq!(changed["changed"], 1);
+        assert_eq!(
+            agent.ok("edit_listings", asked).await["changed"],
+            0,
+            "kept once"
+        );
+        let plan = state.db.item_summary(item).unwrap().listing_plan;
+        assert_eq!(
+            (plan.price, plan.offers_at(19.5)),
+            (Some(19.5), Some((None, Some(15.6))))
+        );
+        assert_eq!(state.ebay_preview(&session).unwrap()[0].price, Some(19.5));
+        let (why, refused) = agent
+            .tool(
+                "edit_listings",
+                json!({"edits": [{"itemId": item, "acceptPercent": 120}]}),
+            )
+            .await;
+        assert!(refused, "{why}");
     }
     let mut unknown = create(true);
     unknown["title_template"] = json!("UK shop");
@@ -1229,8 +1406,9 @@ async fn agent_prices_a_session() {
     assert!(refusal.as_str().unwrap().contains("engine"), "{refusal}");
 }
 
-/// A session whose cards the agent both identifies and prices: asked only to identify, it is sent on to the
-/// cards waiting for its price instead of waiting for cards to identify that can't come, and back again.
+/// A session whose cards the agent identifies, prices and grades: asked only to identify, it is sent on to the
+/// cards waiting for its price (and then its grade) instead of waiting for cards to identify that can't come, and
+/// back again.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_is_sent_on_to_its_next_task() {
     let server = mock_ximilar().await;
@@ -1246,14 +1424,17 @@ async fn an_agent_is_sent_on_to_its_next_task() {
         .ok(
             "create_session",
             json!({"path": cards.to_string_lossy(), "engine": "agent", "card_type": "sport",
-                   "prices": "agent", "grading": "off"}),
+                   "prices": "agent", "grading": "grade", "grade_engine": "agent"}),
         )
         .await;
     let next = created["next"].as_str().unwrap();
-    assert!(
-        next.contains("next_cards_to_identify") && next.contains("next_cards_to_price"),
-        "{next}"
-    );
+    for tool in [
+        "next_cards_to_identify",
+        "next_cards_to_price",
+        "next_cards_to_grade",
+    ] {
+        assert!(next.contains(tool), "{next}");
+    }
     let session = created["id"].as_str().unwrap().to_string();
     let (waiting, _) = cards_from(&agent, "next_cards_to_identify", &session, 1).await;
     let item_id = waiting[0]["itemId"].as_i64().unwrap();
@@ -1322,15 +1503,33 @@ async fn an_agent_is_sent_on_to_its_next_task() {
         )
         .await;
     assert_eq!(priced["results"][0]["ok"], true, "{priced}");
-    let started = Instant::now();
-    while state.runner.is_running(&session) {
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "run didn't end"
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    for tool in ["next_cards_to_identify", "next_cards_to_price"] {
+    let (to_grade, _) = cards_from(&agent, "next_cards_to_grade", &session, 1).await;
+    assert_eq!(to_grade[0]["card"]["name"], "Patrick Mahomes II");
+    let on = agent
+        .ok("next_cards_to_price", json!({"session": session}))
+        .await;
+    assert!(
+        on["next"]
+            .as_str()
+            .unwrap()
+            .contains("1 card(s) wait for your grade: call next_cards_to_grade"),
+        "{on}"
+    );
+    let graded = agent
+        .ok(
+            "grade_cards",
+            json!({"cards": [{"item_id": item_id, "front": {"corners": 9, "edges": 9, "surface": 9,
+                              "centering": 9}}]}),
+        )
+        .await;
+    assert_eq!(graded["results"][0]["grade"], 9.0, "{graded}");
+    until_finished(&state, &session).await;
+    assert_eq!(state.db.item_summary(item_id).unwrap().grade, Some(9.0));
+    for tool in [
+        "next_cards_to_identify",
+        "next_cards_to_price",
+        "next_cards_to_grade",
+    ] {
         let done = agent
             .ok(tool, json!({"session": session, "wait_seconds": 1}))
             .await;
@@ -1793,6 +1992,38 @@ async fn agent_adds_prices_and_grading_to_a_finished_session() {
     assert!(state.db.item(ids[0]).unwrap().crop_images.is_empty());
     let options = state.db.session(&session).unwrap().options;
     assert!(options.crops_by_agent() && options.grades_locally());
+
+    // The agent grades it too: only what was added now is its to do, though it crops the session's later cards.
+    let added = agent
+        .ok(
+            "add_to_cards",
+            json!({"session": session, "item_ids": [ids[1]], "grading": "condition", "grade_engine": "agent",
+                   "condition_scale": "tcgplayer"}),
+        )
+        .await;
+    assert_eq!(added["cardsAdded"], 1, "{added}");
+    let next = added["next"].as_str().unwrap();
+    assert!(
+        next.contains("next_cards_to_grade") && !next.contains("next_cards_to_crop"),
+        "{next}"
+    );
+    let (waiting, _) = cards_from(&agent, "next_cards_to_grade", &session, 1).await;
+    assert_eq!(waiting[0]["card"]["name"], "Charizard ex");
+    let graded = agent
+        .ok(
+            "grade_cards",
+            json!({"cards": [{"item_id": ids[1], "front": {"condition": "Lightly Played"}}]}),
+        )
+        .await;
+    assert_eq!(graded["results"][0]["ok"], true, "{graded}");
+    until_finished(&state, &session).await;
+    let item = state.db.item(ids[1]).unwrap();
+    assert_eq!(item.summary.status, crate::model::ItemStatus::Done);
+    assert_eq!(item.summary.condition.as_deref(), Some("Lightly Played"));
+    assert_eq!(
+        (item.summary.price, item.crop_images.len()),
+        (Some(14.0), 1)
+    );
 }
 
 /// Clients refuse a tool result over 1 MB (Claude Desktop: "Tool result is too large"), and card pictures are most
@@ -1935,6 +2166,272 @@ async fn agents_get_pictures_that_fit_a_result() {
     let (_, pictures) = batch(json!({"session": session, "max": 10})).await;
     assert_eq!(pictures.len(), 6);
     assert!(pictures.iter().all(|(_, h)| *h == 880), "{pictures:?}");
+}
+
+/// The session's run has ended.
+async fn until_finished(state: &AppState, session: &str) {
+    let started = Instant::now();
+    while state.runner.is_running(session) {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "run didn't end"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// An agent grades a session's cards: Cardloader hands each card over with its pictures and how to rate them, shows
+/// parts of the full scan enlarged when asked, and works out the card's grade from what the agent says of each
+/// side, as it does for the local model. Nothing calls Ximilar. An answer that leaves something out keeps the card
+/// waiting, as does one that refuses to grade what its picture is; only a picture without a card fails, with the
+/// agent's note.
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_grades_a_session() {
+    use base64::Engine as _;
+    let server = mock_ximilar().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cards = dir.path().join("to-grade");
+    std::fs::create_dir_all(&cards).unwrap();
+    // Two cards, front and back. The scans are larger than their previews, with a red top left corner.
+    for name in ["a1", "a2", "b1", "b2"] {
+        RgbImage::from_fn(2000, 2800, |x, y| match x < 400 && y < 560 {
+            true => Rgb([220, 30, 30]),
+            false => Rgb([20, 90, 160]),
+        })
+        .save(cards.join(format!("{name}.png")))
+        .unwrap();
+    }
+    let (_mcp, state, agent) =
+        app_with_agent(dir.path(), &server.uri(), McpSettings::default()).await;
+    let created = agent
+        .ok(
+            "create_session",
+            json!({"path": cards.to_string_lossy(), "task": "grade", "grade_engine": "agent",
+                   "pairing": "front_back", "condition_scale": "tcgplayer"}),
+        )
+        .await;
+    assert_eq!(created["gradeEngine"], "agent");
+    let next = created["next"].as_str().unwrap();
+    assert!(
+        next.contains("next_cards_to_grade") && !next.contains("next_cards_to_identify"),
+        "{next}"
+    );
+    let session = created["id"].as_str().unwrap().to_string();
+
+    let (waiting, result) = cards_from(&agent, "next_cards_to_grade", &session, 2).await;
+    let (a, b) = (
+        waiting[0]["itemId"].as_i64().unwrap(),
+        waiting[1]["itemId"].as_i64().unwrap(),
+    );
+    assert_eq!(waiting[0]["grading"], "grade");
+    assert!(
+        waiting[0]["card"].is_null(),
+        "nothing identified it: {}",
+        waiting[0]
+    );
+    let said: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    let rules = said["gradingRules"].as_str().unwrap();
+    assert!(
+        rules.contains("whatever its picture is")
+            && rules.contains("a digital image")
+            && rules.contains("The back counts as much as the front"),
+        "{rules}"
+    );
+    assert!(
+        rules.contains("half points") && rules.contains("55/45"),
+        "{rules}"
+    );
+    let listed = agent.ok("get_session", json!({"session": session})).await;
+    assert_eq!(listed["counts"]["waitingForGrade"], 2);
+    assert_eq!(state.db.session(&session).unwrap().counts.grade_stage, 2);
+
+    // Close-ups come from the scan, not from the preview the agent was shown.
+    let shown = &waiting[0]["pictures"]["front"];
+    let (w, h) = (
+        shown["width"].as_f64().unwrap(),
+        shown["height"].as_f64().unwrap(),
+    );
+    let closer = agent
+        .rpc(
+            "tools/call",
+            json!({"name": "card_closeups", "arguments": {"item_id": a, "size": [w, h],
+                   "boxes": [[0.0, 0.0, w / 5.0, h / 5.0], [w * 0.8, h * 0.8, w + 40.0, h + 40.0]]}}),
+        )
+        .await;
+    assert!(closer["isError"] != true, "{closer}");
+    let said: Value = serde_json::from_str(closer["content"][0]["text"].as_str().unwrap()).unwrap();
+    for part in said["closeups"].as_array().unwrap() {
+        assert_eq!(part["height"], 768, "{part}");
+        assert!(
+            part["scanPixels"][0].as_u64().unwrap().abs_diff(400) <= 2,
+            "the scan's 400 pixels, not the preview's 229: {part}"
+        );
+    }
+    let colour = |n: usize| {
+        let data = closer["content"][n]["data"].as_str().unwrap();
+        let jpeg = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .unwrap();
+        let picture = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        picture
+            .get_pixel(picture.width() / 2, picture.height() / 2)
+            .0
+    };
+    assert!(colour(2)[0] > 180, "the red corner: {:?}", colour(2));
+    assert!(colour(4)[2] > 120, "the blue one: {:?}", colour(4));
+    for (arguments, why) in [
+        (
+            json!({"item_id": a, "size": [w, h], "boxes": []}),
+            "1 to 8 boxes",
+        ),
+        (
+            json!({"item_id": a, "size": [h, w], "boxes": [[0, 0, 100, 100]]}),
+            "shape of the picture",
+        ),
+        (
+            json!({"item_id": a, "size": [w, h], "boxes": [[100, 0, 50, 100]]}),
+            "left, top, right and bottom",
+        ),
+    ] {
+        let (refusal, failed) = agent.tool("card_closeups", arguments).await;
+        assert!(
+            failed && refusal.as_str().unwrap().contains(why),
+            "{refusal}"
+        );
+    }
+
+    let sent = |answer: Value| {
+        let agent = &agent;
+        async move { agent.ok("grade_cards", json!({"cards": [answer]})).await["results"][0].clone() }
+    };
+    let front = json!({"corners": 9, "edges": 8.5, "surface": 9, "centering": 8});
+    let back = json!({"corners": 7, "edges": 9, "surface": 9.5});
+    // What is left out or off the scale is refused, and the card goes on waiting.
+    for (answer, why) in [
+        (json!({"item_id": a, "front": front}), "back picture"),
+        (json!({"item_id": a, "back": back}), "rate the front"),
+        (
+            json!({"item_id": a, "front": {"corners": 9, "edges": 9, "surface": 9}, "back": back}),
+            "front: rate its centering",
+        ),
+        (
+            json!({"item_id": a, "front": front, "back": {"corners": 11, "edges": 9, "surface": 9}}),
+            "back: corners is a number from 1 to 10",
+        ),
+    ] {
+        let result = sent(answer).await;
+        assert_eq!(result["ok"], false, "{why}: {result}");
+        assert!(result["error"].as_str().unwrap().contains(why), "{result}");
+    }
+    assert_eq!(state.runner.agent_waiting(None, AgentTask::Grade).len(), 2);
+    let cropped = agent
+        .ok(
+            "crop_cards",
+            json!({"cards": [{"item_id": a, "uncropped": true}]}),
+        )
+        .await;
+    assert!(
+        cropped["results"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("waits to be graded, not cropped"),
+        "{cropped}"
+    );
+
+    // The worse side counts: mean (7 + 8.5 + 9 + 8) / 4 = 8.125, capped at the weakest + 1 = 8.
+    let graded = sent(
+        json!({"item_id": a, "front": front, "back": back, "note": "a soft corner on the back"}),
+    )
+    .await;
+    assert_eq!(graded["ok"], true, "{graded}");
+    assert_eq!(graded["grade"], 8.0, "{graded}");
+    assert_eq!(graded["condition"], "Near Mint", "{graded}");
+    // A real agent refused a digital picture of a card: that is for the note, and the card waits for its grade.
+    let refused =
+        sent(json!({"item_id": b, "note": "a digital render, not a physical card"})).await;
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("a digital image, a render or a poor picture of a card is graded too"),
+        "{refused}"
+    );
+    let listed = agent.ok("get_session", json!({"session": session})).await;
+    assert_eq!(listed["counts"]["waitingForGrade"], 1, "still waiting");
+    let empty = sent(json!({"item_id": b, "no_card": true, "note": "an empty table"})).await;
+    assert_eq!(empty["ok"], true, "{empty}");
+    until_finished(&state, &session).await;
+
+    let first = state.db.item(a).unwrap();
+    assert_eq!(first.summary.status, crate::model::ItemStatus::Done);
+    assert_eq!(first.summary.grade, Some(8.0));
+    assert_eq!(first.summary.condition.as_deref(), Some("Near Mint"));
+    assert_eq!(first.calls, 0);
+    let record = first.grading.unwrap();
+    assert_eq!(record["endpoint"], "grade");
+    assert_eq!(record["engine"], "agent");
+    assert_eq!(record["note"], "a soft corner on the back");
+    assert_eq!(record["scale"], "tcgplayer");
+    assert_eq!(record["response"]["records"][0]["grades"]["corners"], 7.0);
+    let back = &record["response"]["sides"][1];
+    assert_eq!(back["surface"], 9.5, "each side as it was said: {back}");
+    assert!(back["centering"].is_null(), "{back}");
+    let second = state.db.item(b).unwrap();
+    assert_eq!(second.summary.status, crate::model::ItemStatus::Error);
+    assert_eq!(
+        second.summary.error.as_deref(),
+        Some("AI agent: an empty table")
+    );
+    let finished = agent
+        .ok("next_cards_to_grade", json!({"session": session}))
+        .await;
+    assert_eq!(finished["finished"], true, "{finished}");
+
+    // Only the condition, on the scale the session asks for; the back can be left out with why.
+    let created = agent
+        .ok(
+            "create_session",
+            json!({"path": cards.to_string_lossy(), "task": "condition", "grade_engine": "agent",
+                   "pairing": "front_back", "condition_scale": "cardmarket"}),
+        )
+        .await;
+    let session = created["id"].as_str().unwrap().to_string();
+    let (waiting, _) = cards_from(&agent, "next_cards_to_grade", &session, 2).await;
+    assert_eq!(waiting[0]["grading"], "condition");
+    assert_eq!(waiting[0]["scale"], "Cardmarket");
+    assert_eq!(waiting[0]["conditions"][0]["label"], "Mint");
+    let (c, d) = (waiting[0]["itemId"].clone(), waiting[1]["itemId"].clone());
+    let unknown =
+        sent(json!({"item_id": c, "front": {"condition": "Lightly Played"}, "no_back": "x"})).await;
+    assert!(
+        unknown["error"]
+            .as_str()
+            .unwrap()
+            .contains("Mint, Near Mint, Excellent"),
+        "{unknown}"
+    );
+    let worse = sent(json!({"item_id": c, "front": {"condition": "near mint"},
+                            "back": {"condition": "Excellent"}}))
+    .await;
+    assert_eq!(worse["condition"], "Excellent", "{worse}");
+    let alone =
+        sent(json!({"item_id": d, "front": {"condition": "Mint"}, "no_back": "only the table"}))
+            .await;
+    assert_eq!(alone["condition"], "Mint", "{alone}");
+    until_finished(&state, &session).await;
+    let item = state.db.item(d.as_i64().unwrap()).unwrap();
+    assert_eq!(
+        (item.summary.grade, item.summary.condition.as_deref()),
+        (None, Some("Mint"))
+    );
+    assert_eq!(
+        item.grading.unwrap()["response"]["noBack"],
+        "only the table"
+    );
+    assert!(
+        server.received_requests().await.unwrap().is_empty(),
+        "an agent's grades need nothing of Ximilar"
+    );
 }
 
 /// An agent crops a session's cards: Cardloader hands each card over with its pictures and their size, the agent
@@ -2323,6 +2820,10 @@ async fn app_with_events(
         dir.join("config").join("settings.json"),
         Settings {
             api_base_url: api.into(),
+            llm: LlmSettings {
+                api_base: api.into(),
+                ..LlmSettings::default()
+            },
             mcp: McpSettings {
                 enabled: true,
                 port: 0,
@@ -2402,6 +2903,101 @@ fn identified_cards(db: &Db, names: &[&str]) -> (String, Vec<i64>) {
         ids.push(id);
     }
     (session.id, ids)
+}
+
+/// An agent has an LLM service identify a folder, with the model it names, and grade it after with the user's own
+/// model: it sees which services have a key (never the key) and the tokens the cards took.
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_has_an_llm_service_read_the_cards() {
+    use crate::llm::tests::{asked, reply_of};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::path("/v1/responses"))
+        .respond_with(|request: &wiremock::Request| {
+            let answer = match asked(request).as_str() {
+                "card" => {
+                    json!({"name": "Pikachu", "card_number": "58", "note": "", "game": "Pokemon",
+                                 "listing_title": "Pikachu Pokemon #58"})
+                }
+                _ => {
+                    json!({"note": "worn", "front": {"shown": true, "condition": "Lightly Played"}})
+                }
+            };
+            ResponseTemplate::new(200).set_body_json(reply_of(LlmService::OpenAi, &answer, 700, 30))
+        })
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let cards = dir.path().join("cards");
+    std::fs::create_dir_all(&cards).unwrap();
+    RgbImage::from_pixel(63, 88, Rgb([200, 30, 30]))
+        .save(cards.join("a.png"))
+        .unwrap();
+    let (_server, state, agent) =
+        app_with_agent(dir.path(), &server.uri(), McpSettings::default()).await;
+    let wanted = json!({"path": cards, "engine": "llm", "llm_service": "openai", "llm_model": "gpt-5.5",
+                        "card_type": "tcg", "grading": "off", "write_titles": true});
+    let (refused, failed) = agent.tool("create_session", wanted.clone()).await;
+    assert!(
+        failed && refused.as_str().unwrap().contains("no OpenAI API key"),
+        "{refused}"
+    );
+
+    state
+        .settings
+        .set_secret(Secret::LlmKey(LlmService::OpenAi), "test-key")
+        .unwrap();
+    let settings = agent.ok("get_settings", json!({})).await;
+    assert_eq!(settings["llm"]["services"], json!(["openai"]));
+    assert_eq!(
+        settings["llm"]["models"]["openai"],
+        LlmSettings::default().openai_model.as_str()
+    );
+    assert!(!settings.to_string().contains("test-key"));
+
+    let session = agent.ok("create_session", wanted).await;
+    let id = session["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        session["llm"],
+        json!({"service": "openai", "model": "gpt-5.5"})
+    );
+    until_finished(&state, &id).await;
+    let item = &state.db.items(&id).unwrap()[0];
+    assert_eq!(item.card.name, "Pikachu");
+    assert_eq!(item.title, "Pikachu Pokemon #58");
+
+    // Graded by the same service, with the model the user keeps for it.
+    let added = agent
+        .ok(
+            "add_to_cards",
+            json!({"session": id, "grading": "condition", "grade_engine": "llm",
+                   "condition_scale": "tcgplayer", "llm_model": ""}),
+        )
+        .await;
+    assert_eq!(added["cardsAdded"], 1, "{added}");
+    until_finished(&state, &id).await;
+    let item = &state.db.items(&id).unwrap()[0];
+    assert_eq!(
+        item.condition.as_deref(),
+        Some("Lightly Played"),
+        "{item:?}"
+    );
+    assert_eq!(item.card.name, "Pikachu", "not identified again");
+    let models: Vec<Value> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.body_json::<Value>().unwrap()["model"].clone())
+        .collect();
+    let own = LlmSettings::default().openai_model;
+    assert_eq!(models, [json!("gpt-5.5"), json!(own)]);
+    let done = agent.ok("wait_for_session", json!({"session": id})).await;
+    assert_eq!(
+        done["counts"]["llmTokens"],
+        json!({"input": 1400, "output": 60})
+    );
+    assert_eq!(done["counts"]["apiCalls"], 0);
 }
 
 /// A Cards Cloud id goes into a URL path: one that isn't a single segment would send the request, with the user's
