@@ -519,7 +519,7 @@ dependencies = [
 
 [[package]]
 name = "cardloader"
-version = "1.0.0"
+version = "1.0.1-rc.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "cardloader-twain"
-version = "1.0.0"
+version = "1.0.1-rc.1"
 dependencies = [
  "libloading 0.8.9",
  "png 0.17.16",
